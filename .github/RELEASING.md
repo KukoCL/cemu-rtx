@@ -16,6 +16,10 @@ Keep the check names in [build.yml](workflows/build.yml) and the ruleset in sync
 
 Creating the initial branch skips builds and publication. Subsequent pushes to main (including squash, rebase and merge commits) rebuild the merged code. Until the ruleset is enabled, a direct push also triggers publication. Only the publish job receives write access. No personal token is required.
 
+To publish without a new commit, open [Actions → Cemu RTX](https://github.com/KukoCL/cemu-rtx/actions/workflows/build.yml), click **Run workflow**, select **main**, and confirm **Run workflow**. The same three checks must pass before publication. Selecting another branch or a tag runs the checks only.
+
+Each manual run on `main` creates a new version even if that commit already has a release. Check the automatic run after a merge before starting another release.
+
 The workflow creates `v1.N` using the workflow run number for N. Numbers may skip because PR runs share the counter. The ZIP, tag and embedded emulator version use the same number. A rerun keeps the same version. The publication includes the Windows ZIP, SHA-256 file and GitHub release notes. Source archives are provided by GitHub.
 
 Releases use a single `Cemu_1.N/` directory with `Cemu.exe`, resources, the Lab graphic pack, game profiles and licenses. Do not package local settings, games, shader caches or downloaded DLLs. Keep the Streamline archive version and hashes in `tools/rtx.py` and `src/gui/wxgui/StreamlineSetup.cpp` in sync.
