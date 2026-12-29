@@ -21,7 +21,8 @@
 #endif
 
 #include <curl/curl.h>
-#include <boost/tokenizer.hpp>
+#include "RtxRelease.h"
+#include <openssl/evp.h>
 #include <openssl/rand.h>
 
 
@@ -32,7 +33,7 @@ wxDECLARE_EVENT(wxEVT_PROGRESS, wxCommandEvent);
 wxDEFINE_EVENT(wxEVT_PROGRESS, wxCommandEvent);
 
 CemuUpdateWindow::CemuUpdateWindow(wxWindow* parent)
-	: wxDialog(parent, wxID_ANY, _("Cemu update"), wxDefaultPosition, wxDefaultSize,
+	: wxDialog(parent, wxID_ANY, _("Cemu RTX update"), wxDefaultPosition, wxDefaultSize,
 		wxCAPTION | wxMINIMIZE_BOX | wxSYSTEM_MENU | wxTAB_TRAVERSAL | wxCLOSE_BOX)
 {
 	auto* sizer = new wxBoxSizer(wxVERTICAL);
@@ -90,23 +91,6 @@ size_t CemuUpdateWindow::WriteStringCallback(char* ptr, size_t size, size_t nmem
 	return size * nmemb;
 };
 
-static std::string CurlUrlEscape(CURL* curl, const std::string& input)
-{
-	char* escapedStr = curl_easy_escape(curl, input.c_str(), input.size());
-	std::string r(escapedStr);
-	curl_free(escapedStr);
-	return r;
-}
-
-static std::string CurlUrlUnescape(CURL* curl, std::string_view input)
-{
-	int decodedLen = 0;
-	char* decoded = curl_easy_unescape(curl, input.data(), input.size(), &decodedLen);
-	std::string r(decoded, decodedLen);
-	curl_free(decoded);
-	return r;
-}
-
 static std::string GenerateSecureRandomString()
 {
 	std::array<unsigned char, 20> bytes{};
@@ -121,162 +105,51 @@ static std::string GenerateSecureRandomString()
 	return result;
 }
 
-static bool HexToBytes(const std::string& hex, std::vector<uint8>& dataOut)
-{
-	if (hex.size() % 2)
-		return false;
-	dataOut.clear();
-	dataOut.reserve(hex.size() / 2);
-	for (size_t i = 0; i < hex.size(); i += 2)
-	{
-		unsigned int x;
-		auto [p, ec] = std::from_chars(hex.data() + i, hex.data() + i + 2, x, 16);
-		if (ec != std::errc{} || p != hex.data() + i + 2)
-			return false;
-		dataOut.push_back(static_cast<uint8>(x));
-	}
-	return true;
-}
-
-static bool VerifyUpdateResponseSignature(std::string_view message, std::string signatureAsHex)
-{
-	std::vector<uint8> signatureData;
-	if (!HexToBytes(signatureAsHex, signatureData))
-		return false;
-	EVP_PKEY* key = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, (const unsigned char*)"\xa0\x73\xda\x45\x12\x11\xd6\xe0\x2d\x7b\x1a\xb3\x69\xfd\x6c\xc5\x99\xd3\xd3\x1e\xe7\x9d\x57\x89\x2a\xe6\xe8\x40\x54\x7c\xc5\xbd", 32);
-	if (!key)
-		return false;
-	EVP_MD_CTX* context = EVP_MD_CTX_new();
-	if (!context)
-	{
-		EVP_PKEY_free(key);
-		return false;
-	}
-	bool valid = EVP_DigestVerifyInit(context, nullptr, nullptr, nullptr, key) == 1 &&
-		EVP_DigestVerify(context,signatureData.data(),signatureData.size(), reinterpret_cast<const unsigned char*>(message.data()), message.size()) == 1;
-	EVP_MD_CTX_free(context);
-	EVP_PKEY_free(key);
-	return valid;
-}
-
-// returns empty string for platforms which cant auto-update or dont have support for it yet
-static std::string GetPlatformUpdateIdentifier()
-{
-	std::string identifier;
-#if BOOST_OS_LINUX
-	const char* appImagePath = std::getenv("APPIMAGE");
-	if (appImagePath && *appImagePath)
-		identifier.append("linux_appimage");
-	else
-		return "";
-#elif BOOST_OS_WINDOWS
-	identifier.append("windows");
-#elif BOOST_OS_MACOS
-	identifier.append("macos_bundle");
-#elif BOOST_OS_BSD
-	return ""; // BSD users must update from source
-#else
-	return "";
-#endif
-#if defined(__aarch64__)
-	identifier.append("_aarch64");
-#elif defined(ARCH_X86_64)
-	identifier.append("_x86_64");
-#else
-	return "";
-#endif
-	return identifier;
-}
-
 bool CemuUpdateWindow::IsUpdateSupported()
 {
-	return !GetPlatformUpdateIdentifier().empty();
+#if BOOST_OS_WINDOWS && defined(ARCH_X86_64)
+	return true;
+#else
+	return false;
+#endif
 }
 
-// returns true if update is available and sets output parameters
-bool CemuUpdateWindow::QueryUpdateInfo(std::string& downloadUrlOut, std::string& changelogUrlOut, std::array<uint8, 32>& fileSha256Out)
+std::optional<bool> CemuUpdateWindow::QueryUpdateInfo(std::string& downloadUrlOut, std::string& changelogUrlOut, std::array<uint8, 32>& fileSha256Out)
 {
-	std::string platformIdentifier = GetPlatformUpdateIdentifier();
-	if (platformIdentifier.empty())
+	if (!IsUpdateSupported())
 		return false;
-	std::string rdString = GenerateSecureRandomString();
-	if (rdString.empty())
-		return false;
+
 	std::string buffer;
-	std::string urlStr("https://cemu.info/api2/version.php?v=");
 	auto* curl = curl_easy_init();
-	urlStr.append(CurlUrlEscape(curl, BUILD_VERSION_STRING));
-
-	urlStr.append("&platform=");
-	urlStr.append(platformIdentifier);
-
-	const auto& config = GetWxGUIConfig();
-	urlStr.append("&s=");
-	urlStr.append(rdString);
-	if(config.receive_untested_updates)
-		urlStr.append("&allowNewUpdates=1");
-
-	curl_easy_setopt(curl, CURLOPT_URL, urlStr.c_str());
-	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1);
+	if (!curl)
+		return std::nullopt;
+	curl_easy_setopt(curl, CURLOPT_URL, "https://api.github.com/repos/KukoCL/cemu-rtx/releases?per_page=20");
+	curl_easy_setopt(curl, CURLOPT_USERAGENT, BUILD_VERSION_WITH_NAME_STRING);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteStringCallback);
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
 	curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 12L);
+	curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(4194304));
 
-	bool result = false;
-	CURLcode cr = curl_easy_perform(curl);
-	if (cr == CURLE_OK)
-	{
-		long http_code = 0;
-		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
-		if (http_code != 0 && http_code != 200)
-		{
-			cemuLog_log(LogType::Force, "Update check failed (http code: {})", http_code);
-			cemu_assert_debug(false);
-			return false;
-		}
-
-		std::vector<std::string> tokens;
-		const boost::char_separator<char> sep{ "|" };
-		for (const auto& token : boost::tokenizer(buffer, sep))
-			tokens.emplace_back(token);
-
-		if (tokens.size() >= 5 && tokens[0] == "UPDATE")
-		{
-			// first token: "UPDATE"
-			// second token: Download URL
-			// third token: Changelog URL
-			// fourth token: SHA256
-			// fifth token: Signature
-			// we allow more tokens in case we ever want to add extra information for future releases
-			downloadUrlOut = CurlUrlUnescape(curl, tokens[1]);
-			changelogUrlOut = CurlUrlUnescape(curl, tokens[2]);
-			if (!downloadUrlOut.empty() && !changelogUrlOut.empty())
-				result = true;
-			// check signature
-			std::string signedMessage = platformIdentifier.append("|").append(tokens[0]).append("|").append(tokens[1]).append("|").append(tokens[2]).append("|").append(tokens[3]).append("|").append(rdString);
-			bool isValidSignature = VerifyUpdateResponseSignature(signedMessage, tokens[4]);
-			if (!isValidSignature)
-			{
-				cemuLog_log(LogType::Force, "Failed server signature check");
-				return false;
-			}
-			std::vector<uint8> fileShaVec;
-			if (!HexToBytes(tokens[3], fileShaVec))
-				return false;
-			if (fileShaVec.size() != 32)
-				return false;
-			std::memcpy(fileSha256Out.data(), fileShaVec.data(), 32);
-		}
-	}
-	else
-	{
-		cemuLog_log(LogType::Force, "Update check failed with CURL error {}", (int)cr);
-		cemu_assert_debug(false);
-	}
+	long status = 0;
+	const auto result = curl_easy_perform(curl);
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 	curl_easy_cleanup(curl);
-	return result;
+	if (result != CURLE_OK || status != 200)
+	{
+		cemuLog_log(LogType::Force, "Cemu RTX update check failed (HTTP {}, curl {})", status, int(result));
+		return std::nullopt;
+	}
+	const auto update = RtxRelease::FindUpdate(buffer, { EMULATOR_VERSION_MAJOR, EMULATOR_VERSION_MINOR },
+		GetWxGUIConfig().receive_untested_updates);
+	if (!update)
+		return false;
+	downloadUrlOut = update->url;
+	changelogUrlOut = update->changelog;
+	fileSha256Out = update->sha256;
+	return true;
 }
 
 std::future<bool> CemuUpdateWindow::IsUpdateAvailableAsync()
@@ -288,7 +161,7 @@ bool CemuUpdateWindow::CheckVersion()
 {
 	std::string downloadUrl, changelogUrl;
 	std::array<uint8, 32> fileSha256;
-	return QueryUpdateInfo(downloadUrl, changelogUrl, fileSha256);
+	return QueryUpdateInfo(downloadUrl, changelogUrl, fileSha256).value_or(false);
 }
 
 
@@ -315,7 +188,13 @@ bool CemuUpdateWindow::DownloadCemuUpdateFile(const std::string& url, const fs::
 	if (!fs::exists(filename.parent_path()))
 		fs::create_directories(filename.parent_path());
 	auto* curl = curl_easy_init();
+	if (!curl)
+		return false;
 	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+	curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 300L);
+	curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
 	curl_easy_setopt(curl, CURLOPT_NOBODY, 1);
 	curl_easy_setopt(curl, CURLOPT_USERAGENT, BUILD_VERSION_WITH_NAME_STRING);
 	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
@@ -374,8 +253,8 @@ bool CemuUpdateWindow::DownloadCemuUpdateFile(const std::string& url, const fs::
 		if (m_order == WorkerOrder::Exit && !s_cemuUpdateCancelRequest)
 			s_cemuUpdateCancelRequest = true;
 	}
-	curl_easy_cleanup(curl);
 	CURLcode curlResult = curl_result.get();
+	curl_easy_cleanup(curl);
 	if (curlResult == CURLE_ABORTED_BY_CALLBACK)
 	{
 		return false;
@@ -401,8 +280,7 @@ bool CemuUpdateWindow::DownloadCemuUpdateFile(const std::string& url, const fs::
 	}
 	// verify the file hash
 	std::array<uint8_t, 32> hash;
-	EVP_Q_digest(nullptr, "SHA256", nullptr, diskFileData->data(), diskFileData->size(), hash.data(), nullptr);
-	if (hash != m_fileSHA256)
+	if (EVP_Q_digest(nullptr, "SHA256", nullptr, diskFileData->data(), diskFileData->size(), hash.data(), nullptr) != 1 || hash != m_fileSHA256)
 	{
 		cemuLog_log(LogType::Force, "File hash of downloaded update does not match");
 		fs::remove(filename, ec);
@@ -424,6 +302,7 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 	m_gaugeMaxValue = count;
 	// the update files are in a directory called "Cemu_<version>". Find the name of the directory
 	std::string cemuPathPrefix;
+	bool hasExecutable = false;
 	for (size_t i=0; i<count; i++)
 	{
 		ZipArchive::ZipFileEntry entry;
@@ -437,10 +316,15 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 				cemuLog_log(LogType::Force, "Cemu update zip contains multiple Cemu directories in root? Found {} and {}", firstDir, cemuPathPrefix);
 				return false;
 			}
+			const auto relative = std::string_view(entry.fullPath).substr(firstDir.size() + 1);
+			if (relative.empty() || relative.starts_with('/') || relative.find_first_of(":\\") != relative.npos ||
+				relative.find("..") != relative.npos)
+				return false;
+			hasExecutable |= relative == "Cemu.exe";
 			cemuPathPrefix = firstDir;
 		}
 	}
-	if (cemuPathPrefix.empty())
+	if (cemuPathPrefix.empty() || !hasExecutable)
 	{
 		cemuLog_log(LogType::Force, "Cemu update zip does not match expected structure");
 		return false;
@@ -479,10 +363,10 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 			}
 		}
 	}
-	// check if there is enough disk space (to keep this simple we assume 100MB, generally releases should be below that)
+	// Leave room for the runtime libraries, executable and backup.
 	std::error_code ec;
 	const fs::space_info targetSpace = fs::space(ActiveSettings::GetExecutablePath().parent_path(), ec);
-	if (targetSpace.free <= 100 * 1024 * 1024)
+	if (ec || targetSpace.available <= 256 * 1024 * 1024)
 	{
 		cemuLog_log(LogType::Force, "Not enough disk space available for update");
 		return false;
@@ -500,13 +384,13 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 			std::vector<uint8> fileData;
 			if (!archive.ExtractIntoMemoryByIndex(i, fileData))
 			{
-				cemu_assert(false); // extraction tested earlier, it should not fail here
+				return false;
 			}
 			const fs::path fname = targetpath / entryPath;
 			if ( !FileStream::WriteFileAtomic(fname, fileData, true) )
 			{
 				cemuLog_log(LogType::Force, "Failed to update {}", _pathToUtf8(fname));
-				// continue regardless
+				return false;
 			}
 			if ((i / 10) * 10 == i)
 			{
@@ -527,10 +411,16 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 #if BOOST_OS_WINDOWS
 bool CemuUpdateWindow::WorkerThread_Windows()
 {
-	const auto tmppath = fs::temp_directory_path() / L"cemu_update";
 	std::error_code ec;
-	if (exists(tmppath))
-		remove_all(tmppath, ec);
+	const auto suffix = GenerateSecureRandomString();
+	const auto tmppath = fs::temp_directory_path(ec) / ("cemu-rtx-" + suffix);
+	if (ec || suffix.empty() || !fs::create_directory(tmppath, ec))
+		return false;
+	struct Cleanup
+	{
+		fs::path path;
+		~Cleanup() { std::error_code error; fs::remove_all(path, error); }
+	} cleanup{tmppath};
 	const auto updateSrcFile = tmppath / L"update.zip";
 	if (!DownloadCemuUpdateFile(m_downloadUrl, updateSrcFile))
 		return false;
@@ -734,10 +624,9 @@ void CemuUpdateWindow::WorkerThread()
 		if (nextWorkOrder == WorkerOrder::CheckVersion)
 		{
 			auto* event = new wxCommandEvent(wxEVT_RESULT);
-			if (QueryUpdateInfo(m_downloadUrl, m_changelogUrl, m_fileSHA256))
-				event->SetInt((int)Result::UpdateAvailable);
-			else
-				event->SetInt((int)Result::NoUpdateAvailable);
+			const auto available = QueryUpdateInfo(m_downloadUrl, m_changelogUrl, m_fileSHA256);
+			event->SetInt((int)(!available ? Result::Error :
+				*available ? Result::UpdateAvailable : Result::NoUpdateAvailable));
 
 			wxQueueEvent(this, event);
 		}
@@ -789,6 +678,10 @@ void CemuUpdateWindow::OnResult(wxCommandEvent& event)
 {
 	switch ((Result)event.GetInt())
 	{
+	case Result::Error:
+		m_cancelButton->SetLabel(_("Exit"));
+		m_text->SetLabel(_("Could not check for updates."));
+		break;
 	case Result::NoUpdateAvailable:
 		m_cancelButton->SetLabel(_("Exit"));
 		m_text->SetLabel(_("No update available!"));
@@ -839,12 +732,14 @@ void CemuUpdateWindow::OnResult(wxCommandEvent& event)
 		break;
 	default:;
 	}
+	Layout();
+	Fit();
 }
 
 void CemuUpdateWindow::OnGaugeUpdate(wxCommandEvent& event)
 {
-	const int total_size = m_gaugeMaxValue > 0 ? m_gaugeMaxValue : 10000000;
-	m_gauge->SetValue((event.GetInt() * 100) / total_size);
+	const int total_size = m_gaugeMaxValue > 0 ? m_gaugeMaxValue.load() : 10000000;
+	m_gauge->SetValue(std::clamp<int64_t>((int64_t(event.GetInt()) * 100) / total_size, 0, 100));
 }
 
 void CemuUpdateWindow::OnUpdateButton(const wxCommandEvent& event)

@@ -31,7 +31,7 @@ private:
 	void OnGaugeUpdate(wxCommandEvent& event);
 
 	static size_t WriteStringCallback(char* ptr, size_t size, size_t nmemb, void* userdata);
-	static bool QueryUpdateInfo(std::string& downloadUrlOut, std::string& changelogUrlOut, std::array<uint8, 32>& fileSha256Out);
+	static std::optional<bool> QueryUpdateInfo(std::string& downloadUrlOut, std::string& changelogUrlOut, std::array<uint8, 32>& fileSha256Out);
 	static bool CheckVersion();
 
 	static int ProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow);
@@ -77,7 +77,7 @@ private:
 
 	std::string m_downloadUrl, m_changelogUrl;
 	std::array<uint8, 32> m_fileSHA256;
-	int m_gaugeMaxValue = 0;
+	std::atomic<int> m_gaugeMaxValue{0};
 
 	std::thread m_thread;
 	fs::path m_restartFile;

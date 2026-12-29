@@ -24,6 +24,11 @@ ControllerState KeyboardController::raw_state()
 
 	boost::container::small_vector<uint32, 16> pressedKeys;
 	WindowSystem::GetWindowInfo().iter_keystates([&pressedKeys](const std::pair<const uint32, bool>& keyState) { if (keyState.second) pressedKeys.emplace_back(keyState.first); });
-	result.buttons.SetPressedButtons(pressedKeys);
+	extern std::atomic<long long> botwTestUntil[128];
+    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    for (uint32 key : {'K','O','U','W','T','G'})
+        if (botwTestUntil[key]>now && std::find(pressedKeys.begin(),pressedKeys.end(),key)==pressedKeys.end())
+            pressedKeys.push_back(key);
+    result.buttons.SetPressedButtons(pressedKeys);
 	return result;
 }

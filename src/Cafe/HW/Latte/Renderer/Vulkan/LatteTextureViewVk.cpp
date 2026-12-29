@@ -75,6 +75,8 @@ LatteTextureViewVk::LatteTextureViewVk(VkDevice device, LatteTextureVk* texture,
 
 LatteTextureViewVk::~LatteTextureViewVk()
 {
+	extern void BotwForgetDepth(LatteTextureViewVk*);
+	BotwForgetDepth(this);
 	while (!list_descriptorSets.empty())
 		delete list_descriptorSets[0];
 

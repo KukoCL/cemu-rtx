@@ -16,6 +16,9 @@
 #include "Cafe/GameProfile/GameProfile.h"
 #include "util/helpers/helpers.h"
 
+#include "BotwProbe.h"
+#include "BotwStreamline.h"
+#include "BotwMotion.h"
 extern bool hasValidFramebufferAttached;
 
 // includes only states that may change during minimal drawcalls
@@ -1288,6 +1291,7 @@ void VulkanRenderer::draw_endRenderPass()
 {
 	if (!m_state.activeRenderpassFBO)
 		return;
+	BotwMotion::Hud::restore(m_state.currentCommandBuffer,m_state.currentViewport);
 	if (m_featureControl.deviceExtensions.dynamic_rendering)
 		vkCmdEndRenderingKHR(m_state.currentCommandBuffer);
 	else
@@ -1448,7 +1452,15 @@ void VulkanRenderer::draw_beginSequence()
 		return;
 	}
 
-	// update render target and texture state
+    // BOTW finishes writing its last CPU-readable target two draws before
+    // FXAA. Schedule pending copies before the expensive compute pass, so
+    // GX2DrawDone can wait just for the copies. Keep every guest sync intact.
+    if(BotwSL::ready && !BotwSL::failed){
+        auto* ps=LatteSHRC_GetActivePixelShader();
+        if(ps && ps->baseHash==0xf14bb57cd5c9cb77ULL && LatteTextureReadback_Update(true))
+            SubmitCommandBuffer();
+    }
+    // update render target and texture state
 	LatteGPUState.requiresTextureBarrier = false;
 	while (true)
 	{
@@ -1607,7 +1619,17 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	m_state.activeGeometryDS = geometryDS;
 	m_state.descriptorSetsChanged = true;
 
+	const bool botwFxaa = BotwMotion::observe(m_state.activeFBO, pixelShader, m_state.currentViewport, vertexShader, uint32(indexDataMPTR), count, baseVertex);
+	if (botwFxaa)
+	{
+		draw_endRenderPass();
+		BotwBench::meter.start(*this,m_state.currentCommandBuffer);
+        auto begin=BotwBench::Meter::Clock::now();
+        BotwMotion::run(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE]);
+        if(BotwBench::enabled) BotwBench::meter.host+=std::chrono::duration<double,std::milli>(BotwBench::Meter::Clock::now()-begin).count();
+	}
 	draw_setRenderPass();
+	BotwProbe::sample(m_state.activeFBO, vertexShader, pixelShader, m_state.boundTexture, uint32(indexDataMPTR), count, baseVertex);
 
 	if (m_state.currentPipeline != vkObjPipeline->GetPipeline())
 	{
@@ -1661,10 +1683,24 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 		vkCmdBindDescriptorSets(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkObjPipeline->m_pipelineLayout, 2, 1, &geometryDS->m_vkObjDescriptorSet->descriptorSet, numDynOffsets, dynamicOffsets);
 	}
 	// draw
-	if (hostIndexType != INDEX_TYPE::NONE)
-		vkCmdDrawIndexed(m_state.currentCommandBuffer, hostIndexCount, instanceCount, 0, baseVertex, baseInstance);
-	else
-		vkCmdDraw(m_state.currentCommandBuffer, count, instanceCount, baseVertex, baseInstance);
+    if(!BotwMotion::Hud::shift(m_state.currentCommandBuffer,m_state.activeFBO,m_state.currentViewport))
+        BotwMotion::Hud::restore(m_state.currentCommandBuffer,m_state.currentViewport);
+    // A successful reconstruction overwrites the entire FXAA destination.
+    if(!botwFxaa || BotwSL::pending!=BotwMotion::frame){
+        if(hostIndexType!=INDEX_TYPE::NONE)
+            vkCmdDrawIndexed(m_state.currentCommandBuffer,hostIndexCount,instanceCount,0,baseVertex,baseInstance);
+        else
+            vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
+    }
+	if (botwFxaa && BotwMotion::Hud::enabled)
+	{
+		draw_endRenderPass();
+		BotwBench::meter.mark(m_state.currentCommandBuffer,5);
+        BotwSL::resolve(m_state.currentCommandBuffer, static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture), BotwMotion::frame);
+		BotwBench::meter.mark(m_state.currentCommandBuffer,6);
+        if (!BotwSL::ready || BotwMotion::Hud::capture)
+			BotwMotion::Hud::snapshot(*this, m_state.currentCommandBuffer, m_state.activeFBO);
+	}
 	LatteStreamout_FinishDrawcall(m_useHostMemoryForCache);
 }
 
@@ -1783,7 +1819,17 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 		cemu_assert(false); // should never happen unless draw_prepareDescriptorSets can fail?
 	}
 
+	const bool botwFxaa = BotwMotion::observe(m_state.activeFBO, pixelShader, m_state.currentViewport, vertexShader, uint32(indexDataMPTR), count, baseVertex);
+	if (botwFxaa)
+	{
+		draw_endRenderPass();
+		BotwBench::meter.start(*this,m_state.currentCommandBuffer);
+        auto begin=BotwBench::Meter::Clock::now();
+        BotwMotion::run(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE]);
+        if(BotwBench::enabled) BotwBench::meter.host+=std::chrono::duration<double,std::milli>(BotwBench::Meter::Clock::now()-begin).count();
+	}
 	draw_setRenderPass();
+	BotwProbe::sample(m_state.activeFBO, vertexShader, pixelShader, m_state.boundTexture, uint32(indexDataMPTR), count, baseVertex);
 
 	if (m_state.currentPipeline != vkObjPipeline->GetPipeline())
 	{
@@ -1866,10 +1912,24 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 	}
 
 	// draw
-	if (hostIndexType != INDEX_TYPE::NONE)
-		vkCmdDrawIndexed(m_state.currentCommandBuffer, hostIndexCount, instanceCount, 0, baseVertex, baseInstance);
-	else
-		vkCmdDraw(m_state.currentCommandBuffer, count, instanceCount, baseVertex, baseInstance);
+    if(!BotwMotion::Hud::shift(m_state.currentCommandBuffer,m_state.activeFBO,m_state.currentViewport))
+        BotwMotion::Hud::restore(m_state.currentCommandBuffer,m_state.currentViewport);
+    // A successful reconstruction overwrites the entire FXAA destination.
+    if(!botwFxaa || BotwSL::pending!=BotwMotion::frame){
+        if(hostIndexType!=INDEX_TYPE::NONE)
+            vkCmdDrawIndexed(m_state.currentCommandBuffer,hostIndexCount,instanceCount,0,baseVertex,baseInstance);
+        else
+            vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
+    }
+	if (botwFxaa && BotwMotion::Hud::enabled)
+	{
+		draw_endRenderPass();
+		BotwBench::meter.mark(m_state.currentCommandBuffer,5);
+        BotwSL::resolve(m_state.currentCommandBuffer, static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture), BotwMotion::frame);
+		BotwBench::meter.mark(m_state.currentCommandBuffer,6);
+        if (!BotwSL::ready || BotwMotion::Hud::capture)
+			BotwMotion::Hud::snapshot(*this, m_state.currentCommandBuffer, m_state.activeFBO);
+	}
 
 	LatteStreamout_FinishDrawcall(m_useHostMemoryForCache);
 }
@@ -1959,7 +2019,9 @@ void VulkanRenderer::draw_endSequence()
 		LatteRenderTarget_trackUpdates();
 	bool hasReadback = LatteTextureReadback_Update();
 	m_recordedDrawcalls++;
-	if (m_recordedDrawcalls >= m_submitThreshold || hasReadback)
+	const bool reconstructed = BotwSL::ready && BotwSL::pacing.scene &&
+        BotwMotion::last==BotwMotion::frame && BotwMotion::gpu.ring[BotwMotion::frame%BotwMotion::slots].cmd==GetCurrentCommandBufferId();
+    if (m_recordedDrawcalls >= m_submitThreshold || hasReadback || reconstructed)
 	{
 		SubmitCommandBuffer();
 	}
@@ -2009,3 +2071,5 @@ void VulkanRenderer::debug_genericBarrier()
 
 	vkCmdPipelineBarrier(m_state.currentCommandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memoryBarrier, 0, nullptr, 0, nullptr);
 }
+
+void BotwViewportChanged(){ BotwMotion::Hud::shiftedViewport=false; }

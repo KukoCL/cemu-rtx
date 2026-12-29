@@ -26,14 +26,43 @@ SwapchainInfoVk::~SwapchainInfoVk()
 		vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
 }
 
+// Zero keeps the standard SDR presentation path.
+float cemuVkHdrPeak = 0.0f;
+
 void SwapchainInfoVk::Create()
 {
 	const auto details = QuerySwapchainSupport(m_surface, m_physicalDevice);
 	m_surfaceFormat = ChooseSurfaceFormat(details.formats);
+	if (cemuVkHdrPeak > 0.0f)
+	{
+		// DLSS-G programming guide section 11 requires RGB10 + BT.2100 PQ.
+		extern bool BotwFGRequested();
+		const bool fg = BotwFGRequested();
+		for (const auto& fmt : details.formats)
+		{
+			const bool pq = (fmt.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || fmt.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32)
+				&& fmt.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+			const bool linear = fmt.format == VK_FORMAT_R16G16B16A16_SFLOAT && fmt.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
+			if (fg ? pq : linear)
+			{
+				m_surfaceFormat = fmt;
+				break;
+			}
+		}
+		if (m_surfaceFormat.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT)
+			cemuLog_log(LogType::Force, "Vulkan HDR: HDR10 PQ, peak {} nits", cemuVkHdrPeak);
+		else if (m_surfaceFormat.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
+			cemuLog_log(LogType::Force, "Vulkan HDR: scRGB FP16, peak {} nits", cemuVkHdrPeak);
+		else
+			cemuLog_log(LogType::Force, "Vulkan HDR: {} unavailable, using SDR", fg ? "HDR10" : "scRGB");
+	}
 	m_actualExtent = ChooseSwapExtent(details.capabilities);
 
 	// use at least two swapchain images. fewer than that causes problems on some drivers
-	uint32_t image_count = std::max(2u, details.capabilities.minImageCount);
+	extern bool BotwGetSRSize(unsigned&,unsigned&);
+    unsigned w,h;
+    const bool sr=mainWindow && BotwGetSRSize(w,h);
+    uint32_t image_count = std::max(sr?3u:2u, details.capabilities.minImageCount);
 	if(details.capabilities.maxImageCount > 0)
 		image_count = std::min(image_count, details.capabilities.maxImageCount);
 	if(image_count < 2)
@@ -41,6 +70,15 @@ void SwapchainInfoVk::Create()
 
 	VkSwapchainCreateInfoKHR create_info = CreateSwapchainCreateInfo(m_surface, details, m_surfaceFormat, image_count, m_actualExtent);
 	create_info.oldSwapchain = nullptr;
+    extern bool BotwFGRequested();
+    if(mainWindow && BotwFGRequested()){
+        if(std::find(details.presentModes.begin(),details.presentModes.end(),VK_PRESENT_MODE_IMMEDIATE_KHR)!=details.presentModes.end()){
+            create_info.presentMode=VK_PRESENT_MODE_IMMEDIATE_KHR;
+            m_maxQueued=0;
+        }
+        extern void BotwSurface(VkExtent2D,bool);
+        BotwSurface(m_actualExtent,create_info.presentMode==VK_PRESENT_MODE_IMMEDIATE_KHR);
+    }
 	create_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
 	VkResult result = vkCreateSwapchainKHR(m_logicalDevice, &create_info, nullptr, &m_swapchain);
@@ -84,6 +122,11 @@ void SwapchainInfoVk::Create()
 	result = vkCreateRenderPass(m_logicalDevice, &renderPassInfo, nullptr, &m_swapchainRenderPass);
 	if (result != VK_SUCCESS)
 		UnrecoverableError("Failed to create renderpass for swapchain");
+	if (mainWindow && BotwFGRequested())
+	{
+		extern void BotwCreateDisplay(const SwapchainInfoVk&, const VkRenderPassCreateInfo&);
+		BotwCreateDisplay(*this, renderPassInfo);
+	}
 
 	// create swapchain image views
 	m_swapchainImageViews.resize(m_swapchainImages.size());
@@ -161,6 +204,11 @@ void SwapchainInfoVk::Create()
 
 void SwapchainInfoVk::Cleanup()
 {
+	if (mainWindow && m_swapchain)
+	{
+		extern void BotwDestroyDisplay(VkDevice);
+		BotwDestroyDisplay(m_logicalDevice);
+	}
 	m_swapchainImages.clear();
 
 	for (auto& sem: m_acquireSemaphores)
@@ -377,6 +425,7 @@ VkSwapchainCreateInfoKHR SwapchainInfoVk::CreateSwapchainCreateInfo(VkSurfaceKHR
 	createInfo.surface = surface;
 	createInfo.minImageCount = imageCount;
 	createInfo.imageFormat = surfaceFormat.format;
+	createInfo.imageColorSpace = surfaceFormat.colorSpace;
 	createInfo.imageExtent = extent;
 	createInfo.imageArrayLayers = 1;
 	createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;

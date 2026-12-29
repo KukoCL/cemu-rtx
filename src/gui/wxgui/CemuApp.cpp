@@ -37,6 +37,10 @@
 #include "Cafe/TitleList/SaveList.h"
 #include "Cafe/CafeSystem.h"
 
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+void PrepareStreamline();
+#endif
+
 wxIMPLEMENT_APP_NO_MAIN(CemuApp);
 
 // defined in wxWindowSystem.cpp
@@ -366,6 +370,9 @@ bool CemuApp::OnInit()
 	}
 #endif
 	#ifdef ENABLE_VULKAN
+	#if BOOST_OS_WINDOWS && defined(ARCH_X86_64)
+	PrepareStreamline();
+	#endif
 	InitializeGlobalVulkan();
 	#endif
 
@@ -485,12 +492,23 @@ static bool IsUSBKeyboardEvent(const wxEvent& event)
 	return false;
 }
 
+std::atomic<long long> botwTestUntil[128]{};
 int CemuApp::FilterEvent(wxEvent& event)
 {
 	if(event.GetEventType() == wxEVT_KEY_DOWN)
 	{
 		const auto& key_event = (wxKeyEvent&)event;
-		g_window_info.set_keystate(fix_raw_keycode(key_event.GetRawKeyCode(), key_event.GetRawKeyFlags()), true);
+		const auto key = key_event.GetRawKeyCode();
+        if ((key=='K' || key=='O' || key=='U' || key=='W' || key=='T' || key=='G') &&
+            IsGameWindowEvent(event) && CafeSystem::GetForegroundTitleId()==0x00050000101c9500ULL) {
+            std::error_code ec;
+            if (fs::exists(ActiveSettings::GetUserDataPath("testkeys.on"),ec)) {
+                auto now=std::chrono::steady_clock::now().time_since_epoch();
+                botwTestUntil[key]=std::chrono::duration_cast<std::chrono::milliseconds>(now).count()+
+                    ((key=='O'||key=='U')?1400:(key=='W'?800:110));
+            }
+        }
+        g_window_info.set_keystate(fix_raw_keycode(key_event.GetRawKeyCode(), key_event.GetRawKeyFlags()), true);
 		const uint8 usage = RawKeycodeToHidKey(key_event.GetRawKeyCode(), key_event.GetRawKeyFlags());
 		if (usage != 0 && IsGameWindowEvent(event))
 			CafeSystem::NotifyKeyEvent(usage, true, KeyEventToUnicode(key_event));
@@ -561,6 +579,7 @@ void CemuApp::LocalizeUI(wxLanguage languageToUse)
 	{
 		translationsMgr->SetLanguage(static_cast<wxLanguage>(languageToUse));
 		translationsMgr->AddCatalog("cemu");
+		translationsMgr->AddCatalog("cemu-rtx");
 
 		if (translationsMgr->IsLoaded("cemu") && wxLocale::IsAvailable(languageToUse))
 		{

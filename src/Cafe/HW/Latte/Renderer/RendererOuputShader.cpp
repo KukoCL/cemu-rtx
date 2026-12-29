@@ -287,6 +287,10 @@ RendererOutputShader::OutputUniformVariables RendererOutputShader::FillUniformBl
 	vars.applySRGBEncoding = padView ? LatteGPUState.drcBufferUsesSRGB : LatteGPUState.tvBufferUsesSRGB;
 	vars.targetGamma = padView ? ActiveSettings::GetDRCGamma() : ActiveSettings::GetTVGamma();
 	vars.displayGamma = GetConfig().userDisplayGamma;
+	vars.hdrPeak = float(GetConfig().hdrPeak.GetValue());
+	vars.hdrPaper = std::min(vars.hdrPeak, float(GetConfig().hdrPaper.GetValue()));
+	vars.hdrContrast = (GetConfig().hdrContrast.GetValue() - 100) / 100.0f;
+	vars.hdrVibrance = (GetConfig().hdrVibrance.GetValue() - 100) / 100.0f;
 
 	return vars;
 }
@@ -457,6 +461,10 @@ uniform vec2 outputResolution;
 uniform bool applySRGBEncoding;
 uniform float targetGamma;
 uniform float displayGamma;
+uniform float hdrPaper;
+uniform float hdrPeak;
+uniform float hdrContrast;
+uniform float hdrVibrance;
 };
 
 float sRGBEncode(float linear)
@@ -473,6 +481,21 @@ vec3 sRGBEncode(vec3 linear)
 	return vec3(sRGBEncode(linear.r), sRGBEncode(linear.g), sRGBEncode(linear.b));
 }
 
+#ifdef VULKAN
+// 0 = SDR, 1 = scRGB, 2 = HDR10. Only the output format is fixed per pipeline.
+layout(constant_id = 0) const int hdrMode = 0;
+
+vec3 encodeHdr10(vec3 nits)
+{
+	// Linear Rec.709 to Rec.2020 (GLSL matrices are column-major), then ST 2084.
+	vec3 wide = mat3(0.627404, 0.069097, 0.016391,
+	                 0.329283, 0.919540, 0.088013,
+	                 0.043313, 0.011363, 0.895596) * nits;
+	vec3 p = pow(wide / 10000.0, vec3(2610.0 / 16384.0));
+	return pow((3424.0 / 4096.0 + (2413.0 / 128.0) * p) /
+	           (1.0 + (2392.0 / 128.0) * p), vec3(2523.0 / 32.0));
+}
+#endif
 // fwd. declaration
 void outputShader();
 void main()
@@ -485,6 +508,34 @@ void main()
 		colorOut0 = pow(colorOut0, vec4(targetGamma / displayGamma) );
 	else
 		colorOut0 = vec4( sRGBEncode( pow(colorOut0.rgb, vec3(targetGamma)) ), 1.0f);
+#ifdef VULKAN
+	if (hdrMode != 0)
+	{
+		vec3 c = clamp(colorOut0.rgb, 0.0, 1.0);
+		vec3 linear = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+		// Expand neutral highlights while preserving RGB ratios. scRGB 1.0 = 80 nits.
+		float y = dot(linear, vec3(0.2126, 0.7152, 0.0722));
+		// Pivot at 18% gray and taper the adjustment at black and white.
+		if (hdrContrast != 0.0)
+		{
+			float pivot = (y - 0.18) / (0.18 + 0.64 * y);
+			float shift = hdrContrast * pivot;
+			linear += shift * (shift < 0.0 ? linear * (1.0 - y) : (1.0 - linear) * y);
+			y = dot(linear, vec3(0.2126, 0.7152, 0.0722));
+		}
+		if (hdrVibrance != 0.0)
+		{
+			// Favor muted colors. Limit chroma along the same hue at constant luminance.
+			float hi = max(linear.r, max(linear.g, linear.b));
+			float lo = min(linear.r, min(linear.g, linear.b));
+			float boost = hdrVibrance * lo / max(hi, 1e-6);
+			boost = min(boost, (1.0 - hi) / max(hi - y, 1e-6));
+			linear = clamp(linear + boost * (linear - y), 0.0, 1.0);
+		}
+		float gain = hdrPaper + (hdrPeak - hdrPaper) * y*y*y;
+		colorOut0 = vec4(hdrMode == 2 ? encodeHdr10(linear * gain) : linear * (gain / 80.0), 1.0);
+	}
+#endif
 
 }
 

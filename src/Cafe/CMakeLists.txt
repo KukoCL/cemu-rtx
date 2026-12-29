@@ -516,6 +516,13 @@ if (ENABLE_OPENGL)
 endif()
 
 if (ENABLE_VULKAN)
+  if (WIN32)
+    set(STREAMLINE_INCLUDE "${CMAKE_SOURCE_DIR}/dependencies/streamline/include")
+    if (NOT EXISTS "${STREAMLINE_INCLUDE}/sl.h")
+      message(FATAL_ERROR "Run python tools/rtx.py --prepare before configuring Cemu RTX")
+    endif()
+    set_property(SOURCE HW/Latte/Renderer/Vulkan/VulkanRendererCore.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${STREAMLINE_INCLUDE}")
+  endif()
   target_sources(CemuCafe PRIVATE
     HW/Latte/Renderer/Vulkan/CachedFBOVk.cpp
     HW/Latte/Renderer/Vulkan/CachedFBOVk.h

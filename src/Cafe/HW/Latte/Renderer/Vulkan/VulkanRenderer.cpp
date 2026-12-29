@@ -1,3 +1,4 @@
+#include "config/BotwRtxMode.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
@@ -23,6 +24,29 @@
 #include "util/helpers/StringHelpers.h"
 
 #include "config/ActiveSettings.h"
+#if BOOST_OS_WINDOWS
+#include "config/BotwRtxMode.h"
+#endif
+namespace {
+struct FrameTiming {
+    using Clock=std::chrono::steady_clock;
+    bool enabled=std::getenv("CEMU_RTX_BENCH")!=nullptr;
+    unsigned frames{},submits{};
+    double gpuWait{},acquire{},queue{},previous{},available{},present{},limit{};
+    Clock::time_point begin(){return enabled?Clock::now():Clock::time_point{};}
+    void end(Clock::time_point t,double& sum){
+        if(enabled) sum+=std::chrono::duration<double,std::milli>(Clock::now()-t).count();
+    }
+    void report(){
+        if(enabled && ++frames==120){
+            cemuLog_log(LogType::Force,"RTX CPU ms fence={:.3f} acquire={:.3f} submit={:.3f} prev={:.3f} available={:.3f} present={:.3f} limit={:.3f} submits={:.1f}",
+                gpuWait/frames,acquire/frames,queue/frames,previous/frames,available/frames,present/frames,limit/frames,double(submits)/frames);
+            frames=submits=0;
+            gpuWait=acquire=queue=previous=available=present=limit=0;
+        }
+    }
+} perfLab;
+}
 #include "config/CemuConfig.h"
 #include "WindowSystem.h"
 
@@ -188,6 +212,17 @@ std::vector<VulkanRenderer::DeviceInfo> VulkanRenderer::GetDevices()
 	return result;
 
 }
+
+#if BOOST_OS_WINDOWS
+std::string BotwRtxMode::DeviceName()
+{
+    auto devices = VulkanRenderer::GetDevices();
+    for (const auto& device : devices)
+        if (device.uuid == GetConfig().vk_graphic_device_uuid)
+            return device.name;
+    return devices.empty() ? std::string{} : devices.front().name;
+}
+#endif
 
 void VulkanRenderer::DetermineVendor()
 {
@@ -561,12 +596,14 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	create_info.ppEnabledLayerNames = m_layerNames.data();
 	create_info.enabledLayerCount = m_layerNames.size();
 
-	err = vkCreateInstance(&create_info, nullptr, &m_instance);
+	extern PFN_vkCreateInstance BotwStartSL();
+	auto createRTXInstance=BotwStartSL();
+	err = createRTXInstance(&create_info, nullptr, &m_instance);
 
 	if (err == VK_ERROR_LAYER_NOT_PRESENT) {
 		cemuLog_log(LogType::Force, "Failed to enable vulkan validation (VK_LAYER_KHRONOS_validation)");
 		create_info.enabledLayerCount = 0;
-		err = vkCreateInstance(&create_info, nullptr, &m_instance);
+		err = createRTXInstance(&create_info, nullptr, &m_instance);
 	}
 
 	if (err != VK_SUCCESS)
@@ -585,7 +622,8 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 #endif
 
 	uint32_t device_count = 0;
-	vkEnumeratePhysicalDevices(m_instance, &device_count, nullptr);
+	extern PFN_vkEnumeratePhysicalDevices BotwEnumerateSL();
+	BotwEnumerateSL()(m_instance, &device_count, nullptr);
 	if (device_count == 0)
 		throw std::runtime_error("Failed to find a GPU with Vulkan support.");
 
@@ -600,7 +638,7 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	std::string fallbackDeviceName = "";
 
 	std::vector<VkPhysicalDevice> devices(device_count);
-	vkEnumeratePhysicalDevices(m_instance, &device_count, devices.data());
+	BotwEnumerateSL()(m_instance, &device_count, devices.data());
 	for (const auto& device : devices)
 	{
 		if (IsDeviceSuitable(surface, device))
@@ -675,6 +713,17 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	vkGetPhysicalDeviceFeatures2(m_physicalDevice, &deviceFeatures2);
 
 	deviceFeatures.independentBlend = VK_TRUE;
+	deviceFeatures.shaderStorageImageExtendedFormats = deviceFeatures2.features.shaderStorageImageExtendedFormats;
+	uint32 familyCount{};
+	vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &familyCount, nullptr);
+	std::vector<VkQueueFamilyProperties> families(familyCount);
+	vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &familyCount, families.data());
+	VkFormatProperties rg{};
+	vkGetPhysicalDeviceFormatProperties(m_physicalDevice, VK_FORMAT_R16G16_SFLOAT, &rg);
+	extern void BotwMotionDevice(bool);
+	BotwMotionDevice(deviceFeatures.shaderStorageImageExtendedFormats &&
+		(families[m_indices.graphicsFamily].queueFlags & VK_QUEUE_COMPUTE_BIT) &&
+		(rg.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT));
 	deviceFeatures.samplerAnisotropy = VK_TRUE;
 	deviceFeatures.imageCubeArray = VK_TRUE;
 	//moltenVK supports logicOp via private api
@@ -788,7 +837,8 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	std::vector<const char*> used_extensions;
 	VkDeviceCreateInfo createInfo = CreateDeviceCreateInfo(queueCreateInfos, deviceFeatures, deviceExtensionFeatures, used_extensions);
 
-	VkResult result = vkCreateDevice(m_physicalDevice, &createInfo, nullptr, &m_logicalDevice);
+	extern PFN_vkCreateDevice BotwDeviceSL();
+	VkResult result = BotwDeviceSL()(m_physicalDevice, &createInfo, nullptr, &m_logicalDevice);
 	if (result != VK_SUCCESS)
 	{
 		cemuLog_log(LogType::Force, "Vulkan: Unable to create a logical device. Error {}", (sint32)result);
@@ -796,6 +846,8 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	}
 
 	InitializeDeviceVulkan(m_logicalDevice);
+	extern void BotwAttachSL(VkPhysicalDevice);
+	BotwAttachSL(m_physicalDevice);
 
 	vkGetDeviceQueue(m_logicalDevice, m_indices.graphicsFamily, 0, &m_graphicsQueue);
 	vkGetDeviceQueue(m_logicalDevice, m_indices.graphicsFamily, 0, &m_presentQueue);
@@ -843,7 +895,15 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	void* bufferPtr;
 	// init ringbuffer for uniform vars
 	m_uniformVarBufferMemoryIsCoherent = false;
-	if (memoryManager->CreateBuffer(UNIFORMVAR_RINGBUFFER_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, m_uniformVarBuffer, m_uniformVarBufferMemory))
+	extern bool BotwGetSRSize(unsigned&,unsigned&);
+    unsigned srW,srH;
+    if(BotwGetSRSize(srW,srH) && memoryManager->CreateBuffer(UNIFORMVAR_RINGBUFFER_SIZE,VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        m_uniformVarBuffer,m_uniformVarBufferMemory)){
+        m_uniformVarBufferMemoryIsCoherent=true;
+        if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"RTX Lab device-local uniforms");
+    }
+    else if (memoryManager->CreateBuffer(UNIFORMVAR_RINGBUFFER_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, m_uniformVarBuffer, m_uniformVarBufferMemory))
 		m_uniformVarBufferMemoryIsCoherent = true;
 	else if (memoryManager->CreateBuffer(UNIFORMVAR_RINGBUFFER_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_uniformVarBuffer, m_uniformVarBufferMemory))
 		m_uniformVarBufferMemoryIsCoherent = true; // unified memory
@@ -897,6 +957,7 @@ VulkanRenderer::~VulkanRenderer()
 	SubmitCommandBuffer();
 	WaitDeviceIdle();
 	WaitCommandBufferFinished(GetCurrentCommandBufferId());
+	// Stop Streamline after destroying its swapchains.
 	// shut down pipeline save thread
 	m_destructionRequested = true;
 	m_pipeline_cache_semaphore.notify();
@@ -942,6 +1003,8 @@ VulkanRenderer::~VulkanRenderer()
 
 	m_padSwapchainInfo = nullptr;
 	m_mainSwapchainInfo = nullptr;
+	extern void BotwMotionDevice(bool);
+	BotwMotionDevice(false);
 
 	// clean up resources used for surface copy
 	surfaceCopy_cleanup();
@@ -1504,6 +1567,8 @@ bool VulkanRenderer::CheckDeviceExtensionSupport(const VkPhysicalDevice device, 
 	return requiredExtensions.empty();
 }
 
+
+
 std::vector<const char*> VulkanRenderer::CheckInstanceExtensionSupport(FeatureControl& info)
 {
 	std::vector<VkExtensionProperties> availableInstanceExtensions;
@@ -1572,6 +1637,22 @@ std::vector<const char*> VulkanRenderer::CheckInstanceExtensionSupport(FeatureCo
 	}
 
 	// check for optional extensions
+#ifdef _WIN32
+	extern float cemuVkHdrPeak;
+	cemuVkHdrPeak = 0.0f;
+	if (GetConfig().hdrEnabled)
+	{
+		if (isExtensionAvailable(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
+		{
+			enabledInstanceExtensions.emplace_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+			cemuVkHdrPeak = float(GetConfig().hdrPeak.GetValue());
+			const float cemuVkHdrPaper = float(GetConfig().hdrPaper.GetValue());
+			cemuLog_log(LogType::Force, "Vulkan HDR: paper white {} nits", cemuVkHdrPaper);
+		}
+		else
+			cemuLog_log(LogType::Force, "Vulkan HDR: missing swapchain colorspace extension, using SDR");
+	}
+#endif
 	info.instanceExtensions.debug_utils = isExtensionAvailable(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 	if (info.instanceExtensions.debug_utils)
 		enabledInstanceExtensions.emplace_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -2227,7 +2308,9 @@ void VulkanRenderer::WaitForNextFinishedCommandBuffer()
 {
 	cemu_assert_debug(m_commandBufferSyncIndex != m_commandBufferIndex);
 	// wait on least recently submitted command buffer
-	VkResult result = vkWaitForFences(m_logicalDevice, 1, &m_cmdBufferFences[m_commandBufferSyncIndex], true, UINT64_MAX);
+	auto tLab=perfLab.begin();
+    VkResult result = vkWaitForFences(m_logicalDevice, 1, &m_cmdBufferFences[m_commandBufferSyncIndex], true, UINT64_MAX);
+    perfLab.end(tLab,perfLab.gpuWait);
 	if (result == VK_TIMEOUT)
 	{
 		cemuLog_log(LogType::Force, "vkWaitForFences: Returned VK_TIMEOUT on infinite fence");
@@ -2280,7 +2363,10 @@ void VulkanRenderer::SubmitCommandBuffer(VkSemaphore signalSemaphore, VkSemaphor
 	submitInfo.pWaitDstStageMask = semWaitStageMask;
 	submitInfo.pWaitSemaphores = waitSemArray;
 
-	const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, m_cmdBufferFences[m_commandBufferIndex]);
+	auto tLab=perfLab.begin();
+    const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, m_cmdBufferFences[m_commandBufferIndex]);
+    perfLab.end(tLab,perfLab.queue);
+    if(perfLab.enabled) ++perfLab.submits;
 	if (result != VK_SUCCESS)
 		UnrecoverableError(fmt::format("failed to submit command buffer. Error {}", result).c_str());
 	m_numSubmittedCmdBuffers++;
@@ -2862,6 +2948,10 @@ VkPipeline VulkanRenderer::backbufferBlit_createGraphicsPipeline(VkDescriptorSet
 	hash += (uint64)vertexRendererShader;
 	hash += (uint64)fragmentRendererShader;
 	hash += ((uint64)padView) << 1;
+	const auto space = chainInfo.m_surfaceFormat.colorSpace;
+	const bool pq = space == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+	const bool hdr = pq || space == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
+	hash ^= uint64(chainInfo.m_surfaceFormat.format) << 48;
 
 	const auto it = m_backbufferBlitPipelineCache.find(hash);
 	if (it != m_backbufferBlitPipelineCache.cend())
@@ -2873,6 +2963,12 @@ VkPipeline VulkanRenderer::backbufferBlit_createGraphicsPipeline(VkDescriptorSet
 
 	if (fragmentRendererShader)
 		shaderStages.emplace_back(CreatePipelineShaderStageCreateInfo(VK_SHADER_STAGE_FRAGMENT_BIT, fragmentRendererShader->GetShaderModule(), "main"));
+
+	const int32_t hdrMode = pq ? 2 : 1;
+	const VkSpecializationMapEntry entry{0, 0, sizeof(hdrMode)};
+	const VkSpecializationInfo hdrInfo{1, &entry, sizeof(hdrMode), &hdrMode};
+	if (hdr && fragmentRendererShader)
+		shaderStages.back().pSpecializationInfo = &hdrInfo;
 
 	VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
 	vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -2991,7 +3087,9 @@ bool VulkanRenderer::AcquireNextSwapchainImage(bool mainWindow)
 	if (!UpdateSwapchainProperties(mainWindow))
 		return false;
 
-	bool result = chainInfo.AcquireImage();
+	auto tLab=perfLab.begin();
+    bool result = chainInfo.AcquireImage();
+    perfLab.end(tLab,perfLab.acquire);
 	if (!result)
 		return false;
 
@@ -3086,10 +3184,14 @@ void VulkanRenderer::SwapBuffer(bool mainWindow)
 	cemu_assert_debug(m_numSubmittedCmdBuffers > 0);
 
 	// wait for the previous frame to finish rendering
-	WaitCommandBufferFinished(m_commandBufferIDOfPrevFrame);
+	auto tLab=perfLab.begin();
+    WaitCommandBufferFinished(m_commandBufferIDOfPrevFrame);
+    perfLab.end(tLab,perfLab.previous);
 	m_commandBufferIDOfPrevFrame = currentFrameCmdBufferID;
 
-	chainInfo.WaitAvailableFence();
+	tLab=perfLab.begin();
+    chainInfo.WaitAvailableFence();
+    perfLab.end(tLab,perfLab.available);
 
 	VkPresentIdKHR presentId = {};
 
@@ -3115,12 +3217,21 @@ void VulkanRenderer::SwapBuffer(bool mainWindow)
 		if(chainInfo.m_queueDepth >= chainInfo.m_maxQueued)
 		{
 			uint64 waitFrameId = chainInfo.m_presentId - chainInfo.m_queueDepth;
-			vkWaitForPresentKHR(m_logicalDevice, chainInfo.m_swapchain, waitFrameId, 40'000'000);
+			tLab=perfLab.begin();
+            vkWaitForPresentKHR(m_logicalDevice, chainInfo.m_swapchain, waitFrameId, 40'000'000);
+            perfLab.end(tLab,perfLab.limit);
 			chainInfo.m_queueDepth--;
 		}
 	}
 
-	VkResult result = vkQueuePresentKHR(m_presentQueue, &presentInfo);
+	extern void BotwBeforePresent();
+    extern void BotwAfterPresent();
+    if(mainWindow) BotwBeforePresent();
+    tLab=perfLab.begin();
+    VkResult result = vkQueuePresentKHR(m_presentQueue, &presentInfo);
+    perfLab.end(tLab,perfLab.present);
+    if(mainWindow) perfLab.report();
+    if(mainWindow) BotwAfterPresent();
 	if (result < 0 && result != VK_ERROR_OUT_OF_DATE_KHR)
 	{
 		throw std::runtime_error(fmt::format("Failed to present image: {}", result));
@@ -3157,6 +3268,12 @@ void VulkanBenchmarkPrintResults();
 
 void VulkanRenderer::SwapBuffers(bool swapTV, bool swapDRC)
 {
+	if (swapTV)
+	{
+		draw_endRenderPass();
+		extern void BotwPresentHud(VulkanRenderer&, VkCommandBuffer);
+		BotwPresentHud(*this, m_state.currentCommandBuffer);
+	}
 	SubmitCommandBuffer();
 
 	if (swapTV && IsSwapchainInfoValid(true))
@@ -3288,33 +3405,42 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 	scissor.extent = chainInfo.getExtent();
 	vkCmdSetScissor(m_state.currentCommandBuffer, 0, 1, &scissor);
 
-	auto descriptSet = backbufferBlit_createDescriptorSet(m_swapchainDescriptorSetLayout, texViewVk, useLinearTexFilter);
-
-	vkCmdBeginRenderPass(m_state.currentCommandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
-
-	if (clearBackground)
-	{
-		VkClearAttachment clearAttachment{};
-		clearAttachment.clearValue = {0,0,0,0};
-		clearAttachment.colorAttachment = 0;
-		clearAttachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-		VkClearRect clearExtent = {{{0,0},chainInfo.m_actualExtent}, 0, 1};
-		vkCmdClearAttachments(m_state.currentCommandBuffer, 1, &clearAttachment, 1, &clearExtent);
-	}
-
-	vkCmdBindPipeline(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-	m_state.currentPipeline = pipeline;
-
+	auto sampler = texViewVk->GetDefaultTextureSampler(useLinearTexFilter);
 	auto outputUniforms = shader->FillUniformBlockBuffer(*texView, {imageWidth, imageHeight}, padView);
-
 	auto outputUniformOffset = uniformData_uploadUniformDataBufferGetOffset({(uint8*)&outputUniforms, sizeof(decltype(outputUniforms))});
 
-	vkCmdBindDescriptorSets(m_state.currentCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &descriptSet,
-		1, &outputUniformOffset);
+	auto drawOutput = [&](const VkRenderPassBeginInfo& pass, VkImageView view, VkImageLayout layout)
+	{
+		auto descriptors = backbufferBlit_createDescriptorSet(view, layout, sampler);
+		auto cmd = m_state.currentCommandBuffer;
+		vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+		if (clearBackground)
+		{
+			VkClearAttachment clearAttachment{};
+			clearAttachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			VkClearRect clearExtent = {{{0,0},chainInfo.m_actualExtent}, 0, 1};
+			vkCmdClearAttachments(cmd, 1, &clearAttachment, 1, &clearExtent);
+		}
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+		m_state.currentPipeline = pipeline;
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &descriptors, 1, &outputUniformOffset);
+		vkCmdDraw(cmd, 6, 1, 0, 0);
+		vkCmdEndRenderPass(cmd);
+	};
 
-	vkCmdDraw(m_state.currentCommandBuffer, 6, 1, 0, 0);
-
-	vkCmdEndRenderPass(m_state.currentCommandBuffer);
+	if (!padView)
+	{
+		extern VkImageView BotwPrepareDisplay(VkRenderPassBeginInfo&, const VkViewport&);
+		extern void BotwTagDisplay(VkCommandBuffer, const VkViewport&);
+		auto scenePass = renderPassInfo;
+		if (auto sceneView = BotwPrepareDisplay(scenePass, viewport))
+		{
+			drawOutput(scenePass, sceneView, VK_IMAGE_LAYOUT_GENERAL);
+			BotwTagDisplay(m_state.currentCommandBuffer, viewport);
+		}
+	}
+	auto* tv = texViewVk->GetSamplerView(LatteTextureViewVk::LATTE_RGBA_SWIZZLE);
+	drawOutput(renderPassInfo, tv->m_textureImageView, texViewVk->GetBaseImage()->GetDefaultLayout());
 
 	// restore viewport
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
@@ -3346,15 +3472,10 @@ void VulkanRenderer::CreateDescriptorPool()
 		UnrecoverableError("Failed to create descriptor pool!");
 }
 
-VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorSetLayout descriptor_set_layout, LatteTextureViewVk* texViewVk, bool useLinearTexFilter)
+VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkImageView view, VkImageLayout layout, VkSampler sampler)
 {
-	auto* view = texViewVk->GetSamplerView(LatteTextureViewVk::LATTE_RGBA_SWIZZLE);
-	VkSampler sampler = texViewVk->GetDefaultTextureSampler(useLinearTexFilter);
-	uint64 hash = 0;
-	hash += (uint64)view;
-	hash += (uint64)sampler;
-
-	const auto it = m_backbufferBlitDescriptorSetCache.find(hash);
+	const auto key = std::make_tuple(view, layout, sampler);
+	const auto it = m_backbufferBlitDescriptorSetCache.find(key);
 	if (it != m_backbufferBlitDescriptorSetCache.cend())
 		return it->second;
 
@@ -3362,7 +3483,7 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorS
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	allocInfo.descriptorPool = m_descriptorPool;
 	allocInfo.descriptorSetCount = 1;
-	allocInfo.pSetLayouts = &descriptor_set_layout;
+	allocInfo.pSetLayouts = &m_swapchainDescriptorSetLayout;
 
 	VkDescriptorSet result;
 	if (vkAllocateDescriptorSets(m_logicalDevice, &allocInfo, &result) != VK_SUCCESS)
@@ -3370,8 +3491,8 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorS
 	performanceMonitor.vk.numDescriptorSets.increment();
 
 	VkDescriptorImageInfo imageInfo = {};
-	imageInfo.imageLayout = static_cast<LatteTextureVk*>(texViewVk->baseTexture)->GetDefaultLayout();
-	imageInfo.imageView = view->m_textureImageView;
+	imageInfo.imageLayout = layout;
+	imageInfo.imageView = view;
 	imageInfo.sampler = sampler;
 
 	VkWriteDescriptorSet descriptorWrites[2]{};
@@ -3402,7 +3523,7 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkDescriptorS
 	vkUpdateDescriptorSets(m_logicalDevice, std::size(descriptorWrites), descriptorWrites, 0, nullptr);
 	performanceMonitor.vk.numDescriptorSamplerTextures.increment();
 
-	m_backbufferBlitDescriptorSetCache[hash] = result;
+	m_backbufferBlitDescriptorSetCache[key] = result;
 	return result;
 }
 
@@ -3418,6 +3539,8 @@ void VulkanRenderer::renderTarget_setViewport(float x, float y, float width, flo
 	if (m_state.currentViewport.x == vpNewX && m_state.currentViewport.y == vpNewY && m_state.currentViewport.width == vpNewWidth && m_state.currentViewport.height == vpNewHeight && m_state.currentViewport.minDepth == nearZ && m_state.currentViewport.maxDepth == farZ)
 		return; // viewport did not change
 
+	extern void BotwViewportChanged();
+	BotwViewportChanged();
 	m_state.currentViewport.x = vpNewX;
 	m_state.currentViewport.y = vpNewY;
 	m_state.currentViewport.width = vpNewWidth;
@@ -3915,8 +4038,14 @@ void VulkanRenderer::bufferCache_init(const sint32 bufferSize)
 		}
 	}
 	*/
-	if(!m_useHostMemoryForCache)
+	if(!m_useHostMemoryForCache){
+        extern bool BotwGetSRSize(unsigned&,unsigned&);
+        unsigned w,h;
+        if(BotwGetSRSize(w,h) && memoryManager->CreateBuffer(bufferSize,
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,m_bufferCache,m_bufferCacheMemory)) return;
 		memoryManager->CreateBuffer(bufferSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, m_bufferCache, m_bufferCacheMemory);
+    }
 }
 
 void VulkanRenderer::bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset)

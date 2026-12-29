@@ -1,3 +1,4 @@
+#include "config/BotwRtxMode.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
@@ -264,12 +265,45 @@ void RendererShaderVk::FinishCompilation()
 	m_glslCode.shrink_to_fit();
 }
 
+static bool FixTerrainReads(std::string& source)
+{
+	// In the terrain blend pass these three inputs are screen-space copies.
+	// The viewport offsets geometry, but not the copied G-buffer pixel grid.
+	auto mainPos = source.find("void main");
+	if (mainPos == std::string::npos)
+		return false;
+	auto patched = source;
+	for (auto unit : {0, 1, 3})
+	{
+		auto call = fmt::format("texture(textureUnitPS{},", unit);
+		auto pos = patched.find(call, mainPos);
+		if (pos == std::string::npos)
+			return false;
+		patched.replace(pos, 7, "terrainScreenPixel");
+	}
+	patched.insert(mainPos, R"glsl(
+vec4 terrainScreenPixel(sampler2D t, vec2 uv) {
+	return texelFetch(t, ivec2(gl_FragCoord.xy), 0);
+}
+)glsl");
+	source.swap(patched);
+	return true;
+}
+
 void RendererShaderVk::CompileInternal(bool isRenderThread)
 {
 	const bool compileWithDebugInfo = ((VulkanRenderer*)g_renderer.get())->IsTracingToolEnabled();
+	extern bool BotwJitterActive();
+	bool terrain = false;
+	if (m_isGameShader && !m_isGfxPackShader && GetType()==ShaderType::kFragment &&
+		(m_baseHash==0xfb2d0efc923bf516ULL || m_baseHash==0x583ea8604da62310ULL) && BotwJitterActive())
+	{
+		terrain = FixTerrainReads(m_glslCode);
+		if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"RTX Lab terrain {:016x} pixel reads {}",m_baseHash,terrain);
+	}
 
 	// try to retrieve SPIR-V module from cache
-	if (s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
+	if (!terrain && s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
 	{
 		cemu_assert_debug(m_baseHash != 0);
 		uint64 h1, h2;
@@ -374,7 +408,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	//forceLogRemoveMe_printf("Shader GLSL-to-SPIRV compilation took %lfms Size %08x", timeDur, spirvBuffer.size()*4);
 
 	// store in cache, unless it got compiled with debug info or is a modified shader from a gfx pack
-	if (s_spirvCache && m_isGameShader && m_isGfxPackShader == false && !compileWithDebugInfo)
+	if (!terrain && s_spirvCache && m_isGameShader && m_isGfxPackShader == false && !compileWithDebugInfo)
 	{
 		uint64 h1, h2;
 		GenerateShaderPrecompiledCacheFilename(m_type, m_baseHash, m_auxHash, h1, h2);
@@ -455,4 +489,25 @@ void RendererShaderVk::ShaderCacheLoading_Close()
 {
     delete s_spirvCache;
     s_spirvCache = nullptr;
+}
+
+std::vector<uint32> BotwCompileMotion(const char* code)
+{
+	glslang::TShader shader(EShLangCompute);
+	shader.setStrings(&code, 1);
+	shader.setEnvInput(glslang::EShSourceGlsl, EShLangCompute, glslang::EShClientVulkan, 100);
+	shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_1);
+	shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
+	constexpr auto resources = GetDefaultBuiltInResource();
+	auto flags = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
+	glslang::TProgram program;
+	program.addShader(&shader);
+	if (!shader.parse(&resources, 450, false, flags) || !program.link(flags))
+	{
+		cemuLog_log(LogType::Force, "BOTW motion GLSL {} {}", shader.getInfoLog(), program.getInfoLog());
+		return {};
+	}
+	std::vector<uint32> words;
+	glslang::GlslangToSpv(*program.getIntermediate(EShLangCompute), words);
+	return words;
 }

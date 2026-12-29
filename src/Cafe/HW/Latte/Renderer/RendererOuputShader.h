@@ -16,6 +16,10 @@ public:
 		uint32 applySRGBEncoding;
 		float targetGamma;
 		float displayGamma;
+		float hdrPaper;
+		float hdrPeak;
+		float hdrContrast;
+		float hdrVibrance;
 	};
 	enum Shader
 	{

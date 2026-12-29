@@ -1,3 +1,4 @@
+#include "config/BotwFps.h"
 #include "input/HotkeySettings.h"
 #include "interface/WindowSystem.h"
 
@@ -71,6 +72,39 @@ WindowSystem::WindowInfo& WindowSystem::GetWindowInfo()
 	return g_window_info;
 }
 
+std::string BotwFps::summary(double fps)
+{
+	const auto current = state.load();
+	if (!current.reflex)
+		return {};
+	const auto rates = counts.load();
+	const auto base = uint32_t(rates >> 32), shown = uint32_t(rates);
+	const wxString fg = current.mode == Mode::Adaptive ? _("Cemu Dynamic FG") :
+		current.mode == Mode::Dynamic ? _("NVIDIA Dynamic FG") : _("FG");
+	const auto number = [](double value) { return wxString::Format("%.1f", value); };
+	wxString text;
+	if (current.mode == Mode::Off)
+		text = number(fps);
+	else if (base && shown > base)
+		text = wxString::Format(_(L"%s base | %s with %s (%s×)"), number(base / 10.), number(shown / 10.), fg, number(double(shown) / base));
+	else if (base)
+		text = wxString::Format(_(L"%s base | %s without interpolation (1×)"), number(base / 10.), fg);
+	else
+		text = wxString::Format(_("%s | %s waiting"), number(fps), fg);
+	text += current.boost ? _(" | Reflex + Boost") : _(" | Reflex");
+	return text.utf8_string();
+}
+
+std::string BotwFps::overlay(double fps)
+{
+    const auto rates = counts.load();
+    const int base = int((uint32_t(rates >> 32) + 5) / 10);
+    const int total = int((uint32_t(rates) + 5) / 10);
+    if (state.load().mode != Mode::Off && base > 0 && total > base)
+        return wxString::Format(_("FPS %d + %d FG = %d"), base, total - base, total).utf8_string();
+    return wxString::Format(_("FPS %d"), int(fps + 0.5)).utf8_string();
+}
+
 void WindowSystem::UpdateWindowTitles(bool isIdle, bool isLoading, double fps)
 {
 	std::string windowText;
@@ -120,7 +154,10 @@ void WindowSystem::UpdateWindowTitles(bool isIdle, bool isLoading, double fps)
 		graphicMode = "[Apple GPU]";
 
 	const uint64 titleId = CafeSystem::GetForegroundTitleId();
-	windowText.append(fmt::format(" - FPS: {:.2f} {} {} [TitleId: {:08x}-{:08x}]", (double)fps, renderer, graphicMode, (uint32)(titleId >> 32), (uint32)(titleId & 0xFFFFFFFF)));
+	if (auto status = BotwFps::summary(fps); !status.empty())
+		windowText.append(" - FPS: ").append(status).append(" -");
+	else
+		windowText.append(fmt::format(" - FPS: {:.2f} {} {} [TitleId: {:08x}-{:08x}]", (double)fps, renderer, graphicMode, (uint32)(titleId >> 32), (uint32)(titleId & 0xFFFFFFFF)));
 
 	if (ActiveSettings::IsOnlineEnabled())
 	{

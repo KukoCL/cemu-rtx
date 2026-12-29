@@ -1343,6 +1343,17 @@ LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddre
 			}
 		}
 	}
+	// BOTW EU v208 lab profile: preserve the observed FXAA/HUD output at native resolution.
+#if BOOST_OS_WINDOWS
+	extern bool BotwGetSRSize(unsigned&, unsigned&);
+	unsigned srWidth, srHeight;
+	if (overwriteInfo.hasResolutionOverwrite && uint32(physAddress) == 0xf5c7b800 && uint32(format) == 0x19 &&
+		BotwGetSRSize(srWidth, srHeight) && overwriteInfo.width == sint32(srWidth) && overwriteInfo.height == sint32(srHeight))
+	{
+		overwriteInfo.width = 5120;
+		overwriteInfo.height = 1440;
+	}
+#endif
 	this->enableReadback = LatteTexture_ShouldEnableReadback(physAddress, format, tileMode, width, height, depth, mipLevels, isDepth);
 
 	// calculate number of potential mip levels (from effective size)

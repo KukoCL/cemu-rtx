@@ -1,18 +1,9 @@
 name: Generate translation template
 
-on:
-  pull_request:
-    paths-ignore:
-      - "*.md"
-    types:
-      - opened
-      - synchronize
-      - reopened
-  push:
-    paths-ignore:
-      - "*.md"
-    branches:
-      - main
+on: workflow_dispatch
+
+permissions:
+  contents: read
 
 jobs:
   generate-pot:

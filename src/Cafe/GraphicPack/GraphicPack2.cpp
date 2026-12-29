@@ -995,6 +995,20 @@ bool GraphicPack2::Activate()
 		ExpressionParser parser;
 		AddConstantsForCurrentPreset(parser);
 
+		bool snapExtents = false;
+#if BOOST_OS_WINDOWS
+		extern bool BotwGetSRSize(unsigned&, unsigned&);
+		unsigned srWidth, srHeight;
+		snapExtents = m_virtualPath == "The Legend of Zelda: Breath of the Wild/Graphics" && BotwGetSRSize(srWidth, srHeight);
+#endif
+		// Balanced: (828 / 720) * 720 evaluates just below 828 in double.
+		// Preserve intentional down-rounding for genuine fractional sizes.
+		auto readExtent = [&](const char* name, sint32& value) {
+			double raw;
+			if (ParseRule(parser, rules, name, &raw))
+				value = static_cast<sint32>(snapExtents && std::abs(raw - std::round(raw)) < 1e-7 ? std::round(raw) : raw);
+		};
+
 		while (rules.NextSection())
 		{
 			//const char* category_name = sPref_currentCategoryName(rules);
@@ -1015,8 +1029,8 @@ bool GraphicPack2::Activate()
 				rule.filter_settings.tilemode_whitelist = ParseList<sint32>(parser, rules, "tilemodes");
 				rule.filter_settings.tilemode_blacklist = ParseList<sint32>(parser, rules, "tilemodesExcluded");
 
-				ParseRule(parser, rules, "overwriteWidth", &rule.overwrite_settings.width);
-				ParseRule(parser, rules, "overwriteHeight", &rule.overwrite_settings.height);
+				readExtent("overwriteWidth", rule.overwrite_settings.width);
+				readExtent("overwriteHeight", rule.overwrite_settings.height);
 				ParseRule(parser, rules, "overwriteDepth", &rule.overwrite_settings.depth);
 				ParseRule(parser, rules, "overwriteFormat", &rule.overwrite_settings.format);
 
@@ -1252,6 +1266,20 @@ std::vector<GraphicPack2::PresetPtr> GraphicPack2::GetActivePresets() const
 	std::vector<PresetPtr> result;
 	result.reserve(m_presets.size());
 	std::copy_if(m_presets.cbegin(), m_presets.cend(), std::back_inserter(result), [](const PresetPtr& p) { return p->active; });
+#if BOOST_OS_WINDOWS
+	// Apply SR dimensions consistently to texture rules, shader constants and patches.
+	// Clone the preset so the saved UI selection remains the output resolution.
+	extern bool BotwGetSRSize(unsigned&, unsigned&);
+	unsigned srWidth, srHeight;
+	if (m_virtualPath == "The Legend of Zelda: Breath of the Wild/Graphics" && BotwGetSRSize(srWidth, srHeight))
+		for (auto& preset : result)
+			if (preset->category == "Resolution" && preset->name == "5120x1440")
+			{
+				preset = std::make_shared<Preset>(*preset);
+				preset->variables.at("$width").second = srWidth;
+				preset->variables.at("$height").second = srHeight;
+			}
+#endif
 	return result;
 }
 

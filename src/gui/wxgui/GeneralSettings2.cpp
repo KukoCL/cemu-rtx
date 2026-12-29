@@ -419,6 +419,63 @@ wxPanel* GeneralSettings2::AddGraphicsPage(wxNotebook* notebook)
 	}
 
 	{
+		auto box = new wxStaticBox(graphics_panel, wxID_ANY, _("HDR (Vulkan)"));
+		auto group = new wxStaticBoxSizer(box, wxVERTICAL);
+		auto enabled = new wxCheckBox(box, wxID_ANY, _("Enable HDR on next game launch"));
+		enabled->SetValue(GetConfig().hdrEnabled);
+		group->Add(enabled, 0, wxALL, 5);
+		auto grid = new wxFlexGridSizer(0, 3, 2, 10);
+		grid->AddGrowableCol(1);
+		auto makeSlider = [=](const wxString& label, int value, int low, int high, const wxString& format, wxStaticText*& readout) {
+			grid->Add(new wxStaticText(box, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
+			auto slider = new wxSlider(box, wxID_ANY, value, low, high);
+			grid->Add(slider, 1, wxEXPAND);
+			readout = new wxStaticText(box, wxID_ANY, wxString::Format(format, high));
+			readout->SetMinSize(readout->GetBestSize());
+			grid->Add(readout, 0, wxALIGN_CENTER_VERTICAL);
+			return slider;
+		};
+		wxStaticText *whiteText, *peakText, *contrastText, *vibranceText;
+		auto white = makeSlider(_("Paper white"), GetConfig().hdrPaper, 80, 500, _("%d nits"), whiteText);
+		auto peak = makeSlider(_("Peak brightness"), GetConfig().hdrPeak, 200, 4000, _("%d nits"), peakText);
+		auto contrast = makeSlider(_("Contrast"), GetConfig().hdrContrast, 50, 150, _("%d%%"), contrastText);
+		auto vibrance = makeSlider(_("Vibrance"), GetConfig().hdrVibrance, 0, 200, _("%d%%"), vibranceText);
+		auto refresh = [=]() {
+			white->Enable(enabled->GetValue());
+			peak->Enable(enabled->GetValue());
+			contrast->Enable(enabled->GetValue());
+			vibrance->Enable(enabled->GetValue());
+			contrastText->SetLabel(wxString::Format(_("%d%%"), contrast->GetValue()));
+			vibranceText->SetLabel(wxString::Format(_("%d%%"), vibrance->GetValue()));
+			whiteText->SetLabel(wxString::Format(_("%d nits"), white->GetValue()));
+			peakText->SetLabel(wxString::Format(_("%d nits"), peak->GetValue()));
+		};
+		auto update = [=](wxCommandEvent& e) {
+			if (white->GetValue() > peak->GetValue())
+			{
+				if (e.GetEventObject() == white)
+					peak->SetValue(white->GetValue());
+				else
+					white->SetValue(peak->GetValue());
+			}
+			GetConfig().hdrEnabled = enabled->GetValue();
+			GetConfig().hdrPaper = white->GetValue();
+			GetConfig().hdrPeak = peak->GetValue();
+			GetConfig().hdrContrast = contrast->GetValue();
+			GetConfig().hdrVibrance = vibrance->GetValue();
+			refresh();
+		};
+		enabled->Bind(wxEVT_CHECKBOX, update);
+		white->Bind(wxEVT_SLIDER, update);
+		peak->Bind(wxEVT_SLIDER, update);
+		contrast->Bind(wxEVT_SLIDER, update);
+		vibrance->Bind(wxEVT_SLIDER, update);
+		refresh();
+		group->Add(grid, 0, wxEXPAND | wxALL, 5);
+		graphics_panel_sizer->Add(group, 0, wxEXPAND | wxALL, 5);
+	}
+
+	{
 		auto box = new wxStaticBox(graphics_panel, wxID_ANY, _("Gamma settings"));
 		auto box_sizer = new wxStaticBoxSizer(box, wxVERTICAL);
 		auto row = new wxFlexGridSizer(0, 2, 0, 0);

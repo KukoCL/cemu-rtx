@@ -1,47 +1,41 @@
-# **Cemu - Wii U emulator**
+# Cemu RTX
 
-[![Build Process](https://github.com/cemu-project/Cemu/actions/workflows/build.yml/badge.svg)](https://github.com/cemu-project/Cemu/actions/workflows/build.yml)
-[![Discord](https://img.shields.io/discord/286429969104764928?label=Cemu&logo=discord&logoColor=FFFFFF)](https://discord.gg/5psYsup)
+A Windows x64 fork of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator, with NVIDIA RTX features and adjustable Vulkan HDR output.
 
-This is the code repository of Cemu, a Wii U emulator that is able to run most Wii U games and homebrew in a playable state.
-It's written in C/C++ and is being actively developed with new features and fixes.
+**RTX support currently targets only The Legend of Zelda: Breath of the Wild.** The confirmed configuration is the European Wii U release with update **v208**, Vulkan and a 5120 × 1440 output. Other revisions and the US and Japanese releases can enable RTX, but their rendering and motion vectors are unverified. The HDR controls are independent of the Breath of the Wild integration.
 
-Cemu is currently only available for 64-bit Windows, Linux & macOS devices.
+[Download releases](https://github.com/KukoCL/cemu-rtx/releases) · [Build instructions](BUILD.md) · [Report an issue](https://github.com/KukoCL/cemu-rtx/issues) · [Pull requests and releases](.github/RELEASING.md)
 
-### Links:
- - [Open Source Announcement](https://www.reddit.com/r/cemu/comments/wwa22c/cemu_20_announcement_linux_builds_opensource_and/)
- - [Official Website](https://cemu.info)
- - [Compatibility List/Wiki](https://wiki.cemu.info/wiki/Main_Page)
- - [Official Subreddit](https://reddit.com/r/Cemu)
- - [Official Discord](https://discord.gg/5psYsup)
- - [Setup Guide](https://cemu.cfw.guide)
+## Setup
 
-#### Other relevant repositories:
- - [Cemu-Language](https://github.com/cemu-project/Cemu-Language)
- - [Cemu's Community Graphic Packs](https://github.com/cemu-project/cemu_graphic_packs)
+1. Extract the entire Windows ZIP to a writable folder separate from any existing Cemu installation. Keep the included `portable` directory to isolate settings and saves. Launch `Cemu.exe`.
+2. If the NVIDIA runtime is missing or does not match the pinned version, Cemu downloads the [NVIDIA Streamline 2.14.16 SDK](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) (276 MB) and verifies its SHA-256. It installs only nine production DLLs in `streamline`. Cancel to start without RTX. Setup retries on the next launch.
+3. Add your own Wii U game and update. In **Options → General settings → Graphics**, select Vulkan and your RTX GPU. Download the community graphic packs and configure the Breath of the Wild Graphics pack for 32:9, 5120 × 1440 and NVIDIA FXAA. Other resolutions are unverified.
+4. Open **RTX → DLSS options** before starting the game. Save your settings and launch from the game list or **RTX → Play Breath of the Wild**. If you have several editions, the shortcut prefers Europe, then the US, then Japan.
 
-## Download
+## Graphics controls
 
-You can download the latest Cemu releases for Windows, Linux and Mac from the [GitHub Releases](https://github.com/cemu-project/Cemu/releases/). For Linux you can also find Cemu on [Flathub](https://flathub.org/apps/info.cemu.Cemu).
+| Control | Behavior |
+| --- | --- |
+| DLAA and DLSS Super Resolution | Choose DLAA or Quality, Balanced, Performance or Ultra Performance. Use the automatic model or request J, K, L or M. NVIDIA App overrides may take precedence. |
+| Frame Generation | Fixed or dynamic multipliers depend on the GPU and driver. RTX 40 offers 2× by default. RTX 50 exposes higher multipliers subject to runtime support. A dynamic target is a goal, not a frame cap. |
+| NVIDIA Reflex | Choose Off, On or Boost. Frame Generation requires Reflex. |
+| HDR (Vulkan) | Enable HDR on the next game launch in Graphics. Adjust paper white, peak brightness, contrast and vibrance. Use an HDR-capable display and enable HDR in Windows. |
 
-On Windows, Cemu is available both as an installer and in a portable format, where no installation is required besides extracting it in a safe place.
+The experimental [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.2) for RTX 40 is optional and separate from NVIDIA Streamline. To use it, place `MFGUnlocker.dll` in `streamline`, enable the option and select Dynamic or 3×–6×. Restart Cemu to unload it. See the [third-party notices](bin/streamline/MFGUnlocker.license.txt).
 
-The native macOS build is currently purely experimental and should not be considered stable or ready for issue-free gameplay. There are also known issues with degraded performance due to the use of MoltenVK and Rosetta for ARM Macs. We appreciate your patience while we improve Cemu for macOS.
+## Updates and diagnostics
 
-Pre-2.0 releases can be found on Cemu's [changelog page](https://cemu.info/changelog.html).
+Automatic checks at startup and **Help → Check for updates** use [KukoCL/cemu-rtx releases](https://github.com/KukoCL/cemu-rtx/releases). Cemu asks before installing. The Windows updater checks the asset name, repository URL, version and GitHub-provided SHA-256. Community graphic packs retain their separate upstream feed.
 
-## Build Instructions
+The RTX panel saves `rtx-options.txt` in the Cemu user data directory. Create an empty `rtx-diagnostics.on` there for additional logging, or set `CEMU_RTX_DIAGNOSTICS=1`. Remove the file to return to normal logging. Review logs for personal paths before sharing.
 
-To compile Cemu yourself on Windows, Linux or macOS, view [BUILD.md](/BUILD.md).
+## Lab tools
 
-## Issues
+[Rendering research](tools/lab/INVESTIGACION.md) and [frame generation measurements](tools/lab/FRAME_GENERATION.md) document the original experiments in Spanish. The diagnostic scripts operate on local captures. No captures are shipped. Developers with an existing portable Lab setup can pass the game path to `tools/launch.ps1 -GamePath PATH`. The optional `tools/Actualizar-Jugar.ps1 -Destination PATH -WhatIf` previews changes to an existing Jugar installation.
 
-Issues with the emulator should be filed using [GitHub Issues](https://github.com/cemu-project/Cemu/issues).  
-The old bug tracker can be found at [bugs.cemu.info](https://bugs.cemu.info) and still contains relevant issues and feature suggestions.
+## Project and licenses
 
-## Contributing
+This independent fork retains [Cemu history](https://github.com/cemu-project/Cemu/commit/f1e764eabd1c14e367659ba1fae3b03383105ed2) and is maintained separately from the upstream project. Please report fork-specific issues here. No games, updates, keys or save files are included.
 
-If you want to contribute you can take a look at our [contribution guidelines](/CONTRIBUTING.md).
-
-## License
-Cemu is licensed under [Mozilla Public License 2.0](/LICENSE.txt). Exempt from this are all files in the dependencies directory for which the licenses of the original code apply as well as some individual files in the src folder, as specified in those file headers respectively.
+Cemu is licensed under the [Mozilla Public License 2.0](LICENSE.txt). Individual files and dependencies retain their own licenses, including [motion matching](dist/BotwMatch.txt) adapted from Savage Wind Recomp. This software contains source code provided by NVIDIA Corporation. [Streamline](bin/streamline/license.txt), [DLSS](bin/streamline/nvngx_dlss.license.txt) and [Reflex](bin/streamline/reflex.license.txt) have separate terms.

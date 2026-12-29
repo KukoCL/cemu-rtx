@@ -30,6 +30,9 @@
 #include "config/CemuConfig.h"
 #include "config/LaunchSettings.h"
 #include "config/ActiveSettings.h"
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+#include "BotwRtxDialog.h"
+#endif
 
 // External functionality headers
 #include "input/InputManager.h"
@@ -92,6 +95,10 @@ enum
 	MAINFRAME_MENU_ID_OPTIONS_INPUT,
 	MAINFRAME_MENU_ID_OPTIONS_HOTKEY,
 	MAINFRAME_MENU_ID_OPTIONS_MAC_SETTINGS,
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+	MAINFRAME_MENU_ID_RTX_OPTIONS = 20217,
+	MAINFRAME_MENU_ID_RTX_PLAY,
+#endif
 	// options -> account
 	MAINFRAME_MENU_ID_OPTIONS_ACCOUNT_1 = 20350,
 	MAINFRAME_MENU_ID_OPTIONS_ACCOUNT_12 = 20350 + 11,
@@ -201,6 +208,9 @@ EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_AUDIO, MainWindow::OnOptionsInput)
 EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_INPUT, MainWindow::OnOptionsInput)
 EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_HOTKEY, MainWindow::OnOptionsInput)
 EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_MAC_SETTINGS, MainWindow::OnOptionsInput)
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+EVT_MENU_RANGE(MAINFRAME_MENU_ID_RTX_OPTIONS, MAINFRAME_MENU_ID_RTX_PLAY, MainWindow::OnOptionsInput)
+#endif
 // tools menu
 EVT_MENU(MAINFRAME_MENU_ID_TOOLS_MEMORY_SEARCHER, MainWindow::OnToolsInput)
 EVT_MENU(MAINFRAME_MENU_ID_TOOLS_TITLE_MANAGER, MainWindow::OnToolsInput)
@@ -631,6 +641,12 @@ bool MainWindow::FileLoad(const fs::path launchPath, wxLaunchGameEvent::INITIATE
 
 	CreateCanvas();
 	CafeSystem::LaunchForegroundTitle();
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+	const auto titleId = CafeSystem::GetForegroundTitleId();
+	if (BotwRtxMode::IsBotw(titleId) && !BotwRtxMode::IsConfirmed(titleId, CafeSystem::GetForegroundTitleVersion()) &&
+		BotwRtxMode::Read().mode != 0)
+		LatteOverlay_pushNotification(BotwRtxMode::CompatibilityNotice().utf8_string(), 10000);
+#endif
 	RecreateMenu();
 	UpdateChildWindowTitleRunningState();
 
@@ -914,8 +930,56 @@ void MainWindow::OpenSettings()
 		wxMessageBox(_("Cemu must be restarted to apply the selected UI language."), _("Information"), wxOK | wxCENTRE, this); // TODO: change language to newly selected one
 }
 
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+namespace
+{
+	fs::path FindBotw()
+	{
+		TitleInfo title;
+		std::error_code ec;
+		for (const auto id : BotwRtxMode::TitleIds)
+			if (CafeTitleList::GetFirstByTitleId(id, title) && fs::exists(title.GetPath(), ec))
+				return title.GetPath();
+
+		// A portable copy may have launched from an RPX before the first library scan.
+		for (const auto* entries : { &GetWxGUIConfig().recent_launch_files, &GetConfig().game_paths })
+		{
+			for (const auto& entry : *entries)
+			{
+				auto path = _utf8ToPath(entry);
+				if (!fs::is_regular_file(path / "code" / "U-King.rpx", ec))
+					continue;
+				TitleInfo candidate(path);
+				if (candidate.IsValid() && BotwRtxMode::IsBotw(candidate.GetAppTitleId()))
+					return candidate.GetPath();
+			}
+		}
+		return {};
+	}
+}
+#endif
+
 void MainWindow::OnOptionsInput(wxCommandEvent& event)
 {
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+	const int id = event.GetId();
+	if (id == MAINFRAME_MENU_ID_RTX_OPTIONS || id == MAINFRAME_MENU_ID_RTX_PLAY)
+	{
+		if (m_game_launched)
+			return;
+		if (id == MAINFRAME_MENU_ID_RTX_PLAY)
+		{
+			const auto path = FindBotw();
+			if (!path.empty())
+				RequestLaunchGame(path, wxLaunchGameEvent::INITIATED_BY::MENU);
+			else
+				wxMessageBox(_("Breath of the Wild was not found. Open U-King.rpx from the File menu."), L"RTX", wxOK | wxICON_INFORMATION, this);
+		}
+		else
+			BotwRtxMode::Dialog(this).ShowModal();
+		return;
+	}
+#endif
 	switch (event.GetId())
 	{
 	case MAINFRAME_MENU_ID_OPTIONS_FULLSCREEN:
@@ -2077,7 +2141,7 @@ public:
 		auto versionString = formatWxString(_("Cemu\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}"), BUILD_VERSION_STRING, BUILD_DATE, "Exzap, Petergov");
 
 		sizer->Add(new wxStaticText(parent, wxID_ANY, versionString), wxSizerFlags().Border(wxALL, 3).Border(wxTOP, 10));
-		sizer->Add(new wxHyperlinkCtrl(parent, wxID_ANY, "https://cemu.info", "https://cemu.info", wxDefaultPosition, wxDefaultSize, (wxHL_CONTEXTMENU|wxNO_BORDER|wxHL_ALIGN_LEFT)), wxSizerFlags().Expand().Border(wxTOP | wxBOTTOM, 3));
+		sizer->Add(new wxHyperlinkCtrl(parent, wxID_ANY, "https://github.com/KukoCL/cemu-rtx", "https://github.com/KukoCL/cemu-rtx", wxDefaultPosition, wxDefaultSize, (wxHL_CONTEXTMENU|wxNO_BORDER|wxHL_ALIGN_LEFT)), wxSizerFlags().Expand().Border(wxTOP | wxBOTTOM, 3));
 
 		sizer->AddSpacer(3);
 		sizer->Add(new wxStaticLine(parent), wxSizerFlags().Expand().Border(wxRIGHT, 4));
@@ -2416,6 +2480,17 @@ void MainWindow::RecreateMenu()
 	optionsMenu->AppendSubMenu(m_optionsAccountMenu, _("&Active account"));
 	optionsMenu->AppendSubMenu(optionsConsoleLanguageMenu, _("&Console language"));
 	m_menuBar->Append(optionsMenu, _("&Options"));
+
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+	auto* rtxMenu = new wxMenu();
+	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_OPTIONS, _(L"DLSS options…"))->Enable(!m_game_launched);
+	rtxMenu->AppendSeparator();
+	if (!m_game_launched)
+		rtxMenu->Append(MAINFRAME_MENU_ID_RTX_PLAY, _("Play Breath of the Wild"));
+	else
+		rtxMenu->Append(wxID_ANY, _("Configure DLSS before launching the game"))->Enable(false);
+	m_menuBar->Append(rtxMenu, _("&RTX"));
+#endif
 
 	// tools submenu
 	wxMenu* toolsMenu = new wxMenu();

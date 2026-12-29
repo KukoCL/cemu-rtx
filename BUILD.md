@@ -27,20 +27,21 @@
 
 ## Windows
 
-Prerequisites:
-- git
-- A recent version of Visual Studio 2022 with the following additional components:
-   - C++ CMake tools for Windows
-   - Windows 10/11 SDK
+Cemu RTX targets Windows x64 with Vulkan. Install Visual Studio 2022 with Desktop development with C++, the Windows SDK and CMake tools. Use Python 3.11 or newer.
 
-Instructions for Visual Studio 2022:
+```powershell
+git clone --recursive https://github.com/KukoCL/cemu-rtx.git
+cd cemu-rtx
+python tools/rtx.py --prepare
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET=x64-windows-static -DVCPKG_HOST_TRIPLET=x64-windows
+cmake --build build --config Release --target CemuBin --parallel 4
+```
 
-1. Run `git clone --recursive https://github.com/cemu-project/Cemu`
-2. Open the newly created Cemu directory in Visual Studio using the "Open a local folder" option
-3. In the menu select Project -> Configure CMake. Wait until it is done, this may take a long time
-4. You can now build, run and debug Cemu
+Run `bin/Cemu_release.exe`. The preparation step checks the official Streamline 2.14.16 archive against its pinned SHA-256 and extracts headers and production DLLs. An existing SDK ZIP can be passed with `--sdk PATH`. No sibling SDK directory is required.
 
-Any other IDE should also work as long as it has CMake and MSVC support. CLion and Visual Studio Code have been confirmed to work.
+After editing translations, run `python localization/build_catalogs.py` and `python localization/build_catalogs.py --check` from the checkout root. Commit the JSON files and generated `cemu-rtx.mo` files together. Keep the original `cemu.mo` files.
+
+The remaining platform notes describe upstream Cemu. The Windows RTX integration and release workflow do not target those platforms.
 
 ## Linux
 
