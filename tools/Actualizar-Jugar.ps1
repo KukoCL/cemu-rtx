@@ -19,12 +19,12 @@ function Get-Digest($path) {
 }
 
 Assert-CemuClosed
-foreach ($name in 'portable\graphicPacks\BotwRTXLab\rules.txt','portable\settings.xml','Cemu_release.exe') {
+foreach ($name in 'portable\settings.xml','Cemu_release.exe') {
     if (!(Test-Path -LiteralPath (Join-Path $jugar $name) -PathType Leaf)) {
         throw "No se reconoce la instalacion de Jugar. Falta $name"
     }
 }
-$files = @('Cemu_release.exe','portable\graphicPacks\BotwRTXLab\rules.txt')
+$files = @('Cemu_release.exe')
 $runtime = Get-ChildItem -LiteralPath (Join-Path $lab 'streamline') -File |
     Where-Object { $_.Extension -in '.dll','.txt' }
 if ('sl.interposer.dll' -notin $runtime.Name -or 'nvngx_dlss.dll' -notin $runtime.Name) {
@@ -43,9 +43,6 @@ $files += @(Get-ChildItem -Path "$lab\resources\*\cemu.mo" -File |
 $files += 'resources\ar\cemu.mo'
 $changes = foreach ($name in $files) {
     $src = Join-Path $lab $name
-    if ($name -eq 'portable\graphicPacks\BotwRTXLab\rules.txt') {
-        $src = Join-Path $PSScriptRoot '..\dist\BotwRTXLab\rules.txt'
-    }
     $dst = Join-Path $jugar $name
     $dir = Get-Item -LiteralPath (Split-Path $dst)
     while ($dir) {
@@ -65,7 +62,20 @@ $changes = foreach ($name in $files) {
     [pscustomobject]@{Source=$src; Target=$dst; Saved=(Join-Path $backup $name)
         Temp="$dst.$stamp.tmp"; Hash=$hash; Old=$old}
 }
-if (!$changes) { Write-Host 'Jugar ya esta al dia.'; return }
+$legacyPack = 'portable\graphicPacks\BotwRTXLab\rules.txt'
+$legacyPath = Join-Path $jugar $legacyPack
+$removePack = Test-Path -LiteralPath $legacyPath -PathType Leaf
+if ($removePack) {
+    $item = Get-Item -LiteralPath $legacyPath
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Enlace: $legacyPath" }
+    $dir = $item.Directory
+    while ($dir) {
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Ruta enlazada: $dir" }
+        if ($dir.FullName -eq $jugar) { break }
+        $dir = $dir.Parent
+    }
+}
+if (!$changes -and !$removePack) { Write-Host 'Jugar ya esta al dia.'; return }
 if (!$PSCmdlet.ShouldProcess($jugar,'Actualizar desde Lab con respaldo')) { return }
 
 $done = [Collections.Stack]::new()
@@ -89,6 +99,13 @@ try {
         }
         $done.Push($file)
         if ((Get-Digest $file.Target) -ne $file.Hash) { throw "Fallo de verificacion: $($file.Target)" }
+    }
+    if ($removePack) {
+        $savedPack = Join-Path $backup $legacyPack
+        New-Item -ItemType Directory -Force -Path (Split-Path $savedPack) | Out-Null
+        [IO.File]::Copy($legacyPath,$savedPack)
+        if ((Get-Digest $savedPack) -ne (Get-Digest $legacyPath)) { throw 'Fallo al verificar el respaldo.' }
+        [IO.File]::Delete($legacyPath)
     }
 } catch {
     foreach ($file in $done) {

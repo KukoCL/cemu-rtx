@@ -65,10 +65,10 @@ def package(version):
     files["LICENSE.txt"] = ROOT / "LICENSE.txt"
     files["README.md"] = ROOT / "README.md"
     files["BotwMatch.txt"] = ROOT / "dist/BotwMatch.txt"
-    files["portable/graphicPacks/BotwRTXLab/rules.txt"] = ROOT / "dist/BotwRTXLab/rules.txt"
     # Replace the executable last during an in-place update.
     files["Cemu.exe"] = BIN / "Cemu_release.exe"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"CemuRTX_{version}/portable/", b"")
         for name, source in files.items():
             archive.write(source, f"CemuRTX_{version}/{name}")
     with zipfile.ZipFile(target) as archive:
