@@ -2,6 +2,11 @@ name: Cemu RTX
 
 on:
   workflow_dispatch:
+    inputs:
+      cache_only:
+        description: 'Warm the Windows dependency cache without building or publishing Cemu'
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
   push:
@@ -18,7 +23,7 @@ env:
 jobs:
   localization:
     name: RTX catalogs
-    if: github.event_name != 'push' || !github.event.created
+    if: ${{ !inputs.cache_only && (github.event_name != 'push' || !github.event.created) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -28,7 +33,7 @@ jobs:
 
   graphics:
     name: RTX frame policy and motion
-    if: github.event_name != 'push' || !github.event.created
+    if: ${{ !inputs.cache_only && (github.event_name != 'push' || !github.event.created) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -57,12 +62,26 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Initialize dependency cache
-        run: New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
-      - uses: actions/cache@v4
+      - name: Identify Windows dependency cache
+        id: toolchain
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -version '[17.0,18.0)' -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $tools = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+          $compiler = Get-FileHash "$vs\VC\Tools\MSVC\$tools\bin\Hostx64\x64\cl.exe"
+          "msvc=$($compiler.Hash)" >> $env:GITHUB_OUTPUT
+          "vcpkg=$(git -C dependencies/vcpkg rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - name: Restore vcpkg binaries
+        id: dependencies
+        uses: actions/cache/restore@v5
         with:
           path: build/vcpkg-cache
-          key: vcpkg-x64-static-v1-${{ hashFiles('vcpkg.json', 'dependencies/vcpkg/scripts/vcpkg-tool-metadata.txt', 'dependencies/vcpkg_overlay_ports*/**') }}
+          key: vcpkg-x64-static-v2-${{ steps.toolchain.outputs.msvc }}-${{ steps.toolchain.outputs.vcpkg }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'dependencies/vcpkg_overlay_ports/**', 'dependencies/vcpkg_overlay_ports_win/**') }}
+          # vcpkg checks each package ABI, so a partial match can still supply unchanged binaries.
+          restore-keys: |
+            vcpkg-x64-static-v2-${{ steps.toolchain.outputs.msvc }}-
+            vcpkg-x64-static-v1-
       - name: Prepare Streamline
         run: python tools/rtx.py --prepare
       - name: Bootstrap vcpkg
@@ -73,12 +92,21 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET=x64-windows-static
           -DVCPKG_HOST_TRIPLET=x64-windows -DVCPKG_INSTALL_OPTIONS=--clean-after-build
           -DEMULATOR_VERSION_MAJOR=1 -DEMULATOR_VERSION_MINOR=${{ github.run_number }}
+      # Save as soon as vcpkg succeeds, even if a later build or packaging step fails.
+      - name: Save vcpkg binaries
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/vcpkg-cache
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
       - name: Build emulator
+        if: ${{ !inputs.cache_only }}
         run: cmake --build build --config Release --target CemuBin --parallel 4
       - name: Package and verify ZIP
+        if: ${{ !inputs.cache_only }}
         run: python tools/rtx.py --package $env:VERSION
       - uses: actions/upload-artifact@v6
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: ${{ !inputs.cache_only && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         with:
           name: windows-release
           path: out/cemu-rtx-*
@@ -88,7 +116,7 @@ jobs:
   publish:
     name: Publish release
     if: >-
-      github.repository == 'KukoCL/cemu-rtx' && github.ref == 'refs/heads/main' &&
+      (inputs.cache_only != true) && github.repository == 'KukoCL/cemu-rtx' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !github.event.created))
     needs: [localization, graphics, windows]
     runs-on: ubuntu-latest
