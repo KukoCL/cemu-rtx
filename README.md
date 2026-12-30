@@ -2,7 +2,7 @@
 
 A Windows x64 fork of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator, with NVIDIA RTX features and adjustable Vulkan HDR output.
 
-**RTX support currently targets only The Legend of Zelda: Breath of the Wild.** The confirmed configuration is the European Wii U release with update **v208**, Vulkan and a 5120 × 1440 output. Other revisions and the US and Japanese releases can enable RTX, but their rendering and motion vectors are unverified. The HDR controls are independent of the Breath of the Wild integration.
+**RTX support currently targets only The Legend of Zelda: Breath of the Wild.** The European Wii U release with update **v208** was tested on Vulkan. Empu confirmed that all DLSS and HDR features worked on the latest US Wii U release with all DLC installed. The HDR controls are independent of the Breath of the Wild integration.
 
 [Download releases](https://github.com/KukoCL/cemu-rtx/releases) · [Build instructions](BUILD.md) · [Report an issue](https://github.com/KukoCL/cemu-rtx/issues) · [Pull requests and releases](.github/RELEASING.md)
 
@@ -10,7 +10,7 @@ A Windows x64 fork of [Cemu](https://github.com/cemu-project/Cemu), the Wii U em
 
 1. Extract the entire Windows ZIP to a writable folder separate from any existing Cemu installation. Keep the included `portable` directory to isolate settings and saves. Launch `Cemu.exe`.
 2. If the NVIDIA runtime is missing or does not match the pinned version, Cemu downloads the [NVIDIA Streamline 2.14.16 SDK](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) (276 MB) and verifies its SHA-256. It installs only nine production DLLs in `streamline`. Cancel to start without RTX. Setup retries on the next launch.
-3. Add your own Wii U game and update. In **Options → General settings → Graphics**, select Vulkan and your RTX GPU. Download the community graphic packs and configure the Breath of the Wild Graphics pack for 32:9, 5120 × 1440 and NVIDIA FXAA. Other resolutions are unverified.
+3. Add your own Wii U game and update. In **Options → General settings → Graphics**, select Vulkan and your RTX GPU. Download the community graphic packs.
 4. Open **RTX → DLSS options** before starting the game. Save your settings and launch from the game list or **RTX → Play Breath of the Wild**. If you have several editions, the shortcut prefers Europe, then the US, then Japan.
 
 ## Graphics controls
