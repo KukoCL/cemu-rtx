@@ -110,9 +110,10 @@ void wxCemuConfig::Load(XMLConfigParser& parser)
 	// hotkeys
 	auto xml_hotkeys = parser.get("Hotkeys");
 	hotkeys.modifiers = xml_hotkeys.get("modifiers", sHotkeyCfg{});
-	hotkeys.exitFullscreen = xml_hotkeys.get("ExitFullscreen", sHotkeyCfg{uKeyboardHotkey{WXK_ESCAPE}});
-	hotkeys.toggleFullscreen = xml_hotkeys.get("ToggleFullscreen", sHotkeyCfg{uKeyboardHotkey{WXK_F11}});
-	hotkeys.toggleFullscreenAlt = xml_hotkeys.get("ToggleFullscreenAlt", sHotkeyCfg{uKeyboardHotkey{WXK_CONTROL_M, true}}); // ALT+ENTER
+	const decltype(hotkeys) defaults{};
+	hotkeys.exitFullscreen = xml_hotkeys.get("ExitFullscreen", defaults.exitFullscreen);
+	hotkeys.toggleFullscreen = xml_hotkeys.get("ToggleFullscreen", defaults.toggleFullscreen);
+	hotkeys.toggleFullscreenAlt = xml_hotkeys.get("ToggleFullscreenAlt", defaults.toggleFullscreenAlt);
 	hotkeys.takeScreenshot = xml_hotkeys.get("TakeScreenshot", sHotkeyCfg{uKeyboardHotkey{WXK_F12}});
 	hotkeys.toggleFastForward = xml_hotkeys.get("ToggleFastForward", sHotkeyCfg{});
 	hotkeys.exitApplication = xml_hotkeys.get("ExitApplication", sHotkeyCfg{});

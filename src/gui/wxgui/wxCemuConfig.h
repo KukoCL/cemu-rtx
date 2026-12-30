@@ -121,9 +121,9 @@ struct wxCemuConfig
 	struct
 	{
 		sHotkeyCfg modifiers;
-		sHotkeyCfg toggleFullscreen;
-		sHotkeyCfg toggleFullscreenAlt;
-		sHotkeyCfg exitFullscreen;
+		sHotkeyCfg toggleFullscreen{uKeyboardHotkey{WXK_F11}};
+		sHotkeyCfg toggleFullscreenAlt{uKeyboardHotkey{WXK_RETURN, true}};
+		sHotkeyCfg exitFullscreen{uKeyboardHotkey{WXK_ESCAPE}};
 		sHotkeyCfg takeScreenshot;
 		sHotkeyCfg toggleFastForward;
 		sHotkeyCfg exitApplication;
