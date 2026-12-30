@@ -2,7 +2,14 @@
 
 A Windows x64 fork of [Cemu](https://github.com/cemu-project/Cemu), the Wii U emulator, with NVIDIA RTX features and adjustable Vulkan HDR output.
 
-**RTX support currently targets only The Legend of Zelda: Breath of the Wild.** The European Wii U release with update **v208** was tested on Vulkan. Empu confirmed that all DLSS and HDR features worked on the latest US Wii U release with all DLC installed. The HDR controls are independent of the Breath of the Wild integration.
+**RTX support currently targets only The Legend of Zelda: Breath of the Wild.**
+
+Tested Wii U releases
+
+- **Europe** — Update **v208**, tested on Vulkan.
+- **United States** — Latest game update with all DLC installed. All DLSS and HDR features were verified.
+
+The HDR controls are independent of the Breath of the Wild integration.
 
 [Download releases](https://github.com/KukoCL/cemu-rtx/releases) · [Build instructions](BUILD.md) · [Report an issue](https://github.com/KukoCL/cemu-rtx/issues) · [Pull requests and releases](.github/RELEASING.md)
 
