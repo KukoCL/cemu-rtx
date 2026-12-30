@@ -22,4 +22,4 @@ Each manual run on `main` creates a new version even if that commit already has 
 
 The workflow creates `v1.N` using the workflow run number for N. Numbers may skip because PR runs share the counter. The ZIP, tag and embedded emulator version use the same number. A rerun keeps the same version. The publication includes the Windows ZIP, SHA-256 file and GitHub release notes. Source archives are provided by GitHub.
 
-Releases use a single `Cemu_1.N/` directory with `Cemu.exe`, resources, the Lab graphic pack, game profiles and licenses. Do not package local settings, games, shader caches or downloaded DLLs. Keep the Streamline archive version and hashes in `tools/rtx.py` and `src/gui/wxgui/StreamlineSetup.cpp` in sync.
+Releases use a single `CemuRTX_1.N/` directory with `Cemu.exe`, resources, the Lab graphic pack, game profiles and licenses. Include the pinned MFG Unlocker DLL and its third-party notices in `streamline/`. Exclude local settings, games, shader caches and NVIDIA runtime DLLs. Keep the Streamline archive version and hashes in `tools/rtx.py` and `src/gui/wxgui/StreamlineSetup.cpp` in sync.

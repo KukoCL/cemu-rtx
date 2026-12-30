@@ -300,7 +300,7 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 	}
 	const size_t count = archive.GetNumEntries();
 	m_gaugeMaxValue = count;
-	// the update files are in a directory called "Cemu_<version>". Find the name of the directory
+	// Accept both current and legacy release directory names.
 	std::string cemuPathPrefix;
 	bool hasExecutable = false;
 	for (size_t i=0; i<count; i++)
@@ -309,7 +309,8 @@ bool CemuUpdateWindow::ExtractZipUpdate(const fs::path& zipname, const fs::path&
 		if (!archive.GetFileEntryByIndex(i, entry))
 			continue;
 		std::string_view firstDir = std::string_view(entry.fullPath).substr(0, entry.fullPath.find_first_of('/'));
-		if (!firstDir.empty() && firstDir.length() != entry.fullPath.length() && firstDir.starts_with("Cemu_"))
+		if (!firstDir.empty() && firstDir.length() != entry.fullPath.length() &&
+			(firstDir.starts_with("CemuRTX_") || firstDir.starts_with("Cemu_")))
 		{
 			if (!cemuPathPrefix.empty() && cemuPathPrefix != firstDir)
 			{

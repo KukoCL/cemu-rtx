@@ -22,9 +22,11 @@ A Windows x64 fork of [Cemu](https://github.com/cemu-project/Cemu), the Wii U em
 | NVIDIA Reflex | Choose Off, On or Boost. Frame Generation requires Reflex. |
 | HDR (Vulkan) | Enable HDR on the next game launch in Graphics. Adjust paper white, peak brightness, contrast and vibrance. Use an HDR-capable display and enable HDR in Windows. |
 
-The experimental [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.2) for RTX 40 is optional and separate from NVIDIA Streamline. To use it, place `MFGUnlocker.dll` in `streamline`, enable the option and select Dynamic or 3×–6×. Restart Cemu to unload it. See the [third-party notices](bin/streamline/MFGUnlocker.license.txt).
+The experimental [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.2) for RTX 40 is optional and separate from NVIDIA Streamline. The Windows release includes version 1.7.2 in `streamline/MFGUnlocker.dll`. To use the unlocker, enable it in DLSS options and select Dynamic or 3×–6×. Restart Cemu to unload it. See the [third-party notices](bin/streamline/MFGUnlocker.license.txt).
 
 ## Updates and diagnostics
+
+If your installed updater expects the older `Cemu_<version>` folder, install the first `CemuRTX_<version>` release manually. Close Cemu and extract the contents of the new folder over your existing installation.
 
 Automatic checks at startup and **Help → Check for updates** use [KukoCL/cemu-rtx releases](https://github.com/KukoCL/cemu-rtx/releases). Cemu asks before installing. The Windows updater checks the asset name, repository URL, version and GitHub-provided SHA-256. Community graphic packs retain their separate upstream feed.
 
