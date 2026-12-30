@@ -56,8 +56,12 @@ def package(version):
         cwd=ROOT, encoding="utf-8",
     ).strip("\0").split("\0")
     files = {name[4:]: ROOT / name for name in tracked}
-    for name in ("license.txt", "nvngx_dlss.license.txt", "reflex.license.txt"):
+    for name in ("license.txt", "nvngx_dlss.license.txt", "reflex.license.txt", "MFGUnlocker.license.txt"):
         files["streamline/" + name] = BIN / "streamline" / name
+    unlocker = BIN / "streamline/MFGUnlocker.dll"
+    if digest(unlocker) != "a9b1c01727fa72763bef8f604e44ec165ce1c98272de00719572b766a11cf28f":
+        raise ValueError("MFG Unlocker 1.7.2 checksum mismatch")
+    files["streamline/MFGUnlocker.dll"] = unlocker
     files["LICENSE.txt"] = ROOT / "LICENSE.txt"
     files["README.md"] = ROOT / "README.md"
     files["BotwMatch.txt"] = ROOT / "dist/BotwMatch.txt"
@@ -66,7 +70,7 @@ def package(version):
     files["Cemu.exe"] = BIN / "Cemu_release.exe"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, source in files.items():
-            archive.write(source, f"Cemu_{version}/{name}")
+            archive.write(source, f"CemuRTX_{version}/{name}")
     with zipfile.ZipFile(target) as archive:
         if archive.testzip() or "resources/es/cemu-rtx.mo" not in files:
             raise ValueError("Invalid release archive")
