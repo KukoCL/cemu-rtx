@@ -4,13 +4,15 @@ Propuestas para Windows x64 y Vulkan basadas en la revisión de `23ba240`. El HD
 
 ## Cómo empezar con Codex en el PC
 
-Abrir la raíz del repositorio en esta rama. Para conservar el plan como referencia se puede crear una rama por experimento con `git switch -c experimento/hdr-medios`. Copiar este encargo y cambiar el identificador para las tareas siguientes.
+Abrir la raíz del repositorio en esta rama. Para conservar el plan como referencia se puede crear una rama por experimento con `git switch -c experimento/sombras`. Copiar este encargo y cambiar el identificador para las tareas siguientes.
 
-> Lee AGENTS.md, BUILD.md y tools/lab/HOJA_DE_RUTA_RTX.md. Trabaja solo en T1. Revisa primero el código actual y los cambios locales. Implementa el cambio mínimo reversible y añade pruebas. Mantén los valores anteriores al cargar una configuración existente. Compila y ejecuta las pruebas disponibles en este PC. Resume archivos modificados, resultados, pasos para comparar A/B y cualquier validación pendiente en hardware. No marques una prueba visual como superada sin comprobarla.
+> Lee AGENTS.md, BUILD.md y tools/lab/HOJA_DE_RUTA_RTX.md. Trabaja solo en T10.1 del panel de sombras de BOTW. Revisa primero el código actual y los cambios locales. Implementa el cambio mínimo reversible y añade pruebas. Mantén los valores anteriores al cargar una configuración existente. Compila y ejecuta las pruebas disponibles en este PC. Resume archivos modificados, resultados, pasos para comparar A/B y cualquier validación pendiente en hardware. No marques una prueba visual como superada sin comprobarla.
 
 Consultar la [guía de compilación](../../BUILD.md), la [investigación de renderizado](INVESTIGACION.md) y las [mediciones de FG](FRAME_GENERATION.md). Para cambios de interfaz seguir [AGENTS.md](../../AGENTS.md), incluidos los catálogos y la comprobación en dos idiomas.
 
-**Orden sugerido** — T1 y T2 para calibrar HDR. T3 y T4 para mejorar la imagen en movimiento. T5 y T6 para interfaz y rendimiento. T7 es opcional. T8 y T9 son investigaciones independientes que pueden concluir sin cambios de producción.
+**Prioridad actual** — [T10 · Sombras proyectadas](#t10--sombras-proyectadas). Empezar por T10.1 para identificar el origen del parpadeo sobre la hierba.
+
+**Otras líneas de trabajo** — T1 y T2 para calibrar HDR. T3 y T4 para mejorar la imagen en movimiento. T5 y T6 para interfaz y rendimiento. T7 es opcional. T8 y T9 son investigaciones independientes que pueden concluir sin cambios de producción.
 
 ## T1 · Ajustar tonos medios sin mover los extremos
 
@@ -78,6 +80,58 @@ En la [prueba histórica](FRAME_GENERATION.md) con RTX 4080 a 5120 × 1440, DLSS
 - [ ] Validar profundidad lineal y normales en movimiento. Priorizar una prueba de GTAO o sombras de contacto con intensidad moderada. Revisar si el juego ya aporta oclusión para evitar oscurecer dos veces la escena.
 - [ ] Estudiar por separado reflejos en espacio de pantalla, iluminación indirecta y niebla volumétrica. Registrar fallos en bordes, geometría oculta, estabilidad temporal y coste GPU.
 - [ ] Para sombras o iluminación global con trazado de rayos, evaluar primero si se pueden recuperar geometría, transformaciones y materiales, y cuánto cuesta actualizar estructuras de aceleración. Decidir la viabilidad antes de integrar un efecto.
+
+## T10 · Sombras proyectadas
+
+**Objetivo** — Reducir los bordes cuadriculados y el parpadeo de las sombras sobre la hierba en BOTW con Vulkan. Controlar la mejora desde un panel propio en el menú RTX. Debe funcionar con la carpeta de paquetes gráficos vacía, sin descargar recursos, sin activar packs y sin exigir DLAA, DLSS ni FG para el filtrado espacial. Con la mejora apagada, conservar el comportamiento actual del emulador y los ajustes del usuario.
+
+### Qué sabemos del filtrado actual
+
+El paquete Graphics de BOTW aporta referencias de código para la implementación interna. Se revisó la versión `496df203` de estos archivos.
+
+- [Reglas de sombras y distancia](https://github.com/cemu-project/cemu_graphic_packs/blob/496df20311147cfd22523445eea71961115602ab/src/BreathOfTheWild/Graphics/rules.txt#L540). La escala va del 50 % al 400 % y el último nivel está marcado como inestable. Hay varios tamaños de textura y ajustes distintos para los rangos cercano y lejano.
+- Los shaders [88133ee405eaae28](https://github.com/cemu-project/cemu_graphic_packs/blob/496df20311147cfd22523445eea71961115602ab/src/BreathOfTheWild/Graphics/88133ee405eaae28_000003c000009269_ps.txt) y [ffe0e8c84f6e8da9](https://github.com/cemu-project/cemu_graphic_packs/blob/496df20311147cfd22523445eea71961115602ab/src/BreathOfTheWild/Graphics/ffe0e8c84f6e8da9_000003c000009269_ps.txt) comparten el hash auxiliar `000003c000009269`. Ambos consultan `textureUnitPS8` como `sampler2DArrayShadow` y ajustan los desplazamientos del filtro 2×2 mediante `$shadowRes`.
+
+Al duplicar la escala, esos desplazamientos se reducen a la mitad en coordenadas normalizadas. Así se conserva aproximadamente el radio en texeles. Conviene probar si mantener una cobertura más amplia suaviza los escalones sin borrar las sombras finas. Falta confirmar que estos shaders intervengan en la hierba de la escena afectada. Antes de incorporar código de referencia, comprobar su licencia y conservar la procedencia y los avisos aplicables.
+
+### T10.1 · Aislar la causa en el PC
+
+- [ ] Capturar la misma sombra de un árbol sobre hierba y terreno liso. Grabar cámara quieta, giro lento y parada. Fijar hora, clima y resolución. Comparar primero sin packs ni reconstrucción temporal y después con DLAA, verificando la resolución interna efectiva.
+- [ ] Usar `BotwProbe.h` y una captura Vulkan para identificar el pase que proyecta la sombra, los hashes activos, capa del mapa, dimensiones y comparaciones de profundidad. Comprobar si los escalones aparecen en el mapa, en la superficie sombreada o tras DLAA.
+- [ ] Si el patrón se desplaza al mover la cámara, revisar la proyección y los cambios de cascada. Si aparece solo en vegetación animada, revisar cobertura alfa, viento y movimiento. Si depende de DLAA, revisar jitter y reproyección antes de aumentar las muestras.
+- [ ] Registrar en la ficha de validación una secuencia reproducible, el pase responsable y el coste inicial con `BotwBench.h`. Conservar la separación entre lo observado y las hipótesis.
+
+### T10.2 · Panel de sombras y primer filtro interno
+
+- [ ] Añadir una entrada propia bajo RTX en [MainWindow.cpp](../../src/gui/wxgui/MainWindow.cpp). Seguir las convenciones de `BotwRtxDialog.h` y guardar los ajustes de sombras por separado del estado de Streamline. Aplicarlos al iniciar el juego para simplificar el manejo de cachés.
+- [ ] Empezar con tres controles. Un interruptor desactivado por defecto, un selector de filtro (referencia 2×2 o PCF 3×3) y un radio de suavidad independiente de la resolución. Probar 0,5×, 1× y 1,5× respecto a la cobertura de referencia. Mostrar opciones avanzadas solo cuando funcionen.
+- [ ] Revisar la selección de shader en [LatteShader.cpp](../../src/Cafe/HW/Latte/Core/LatteShader.cpp), junto a `GraphicPack2::FindCustomShaderSource`. Integrar en el emulador la lógica de muestreo validada en T10.1. Limitarla a BOTW, Vulkan y variantes identificadas. Conservar capa, referencia de profundidad y sesgo. Calcular el paso a partir del tamaño real del mapa, sin leer variables de un pack.
+- [ ] Si Graphics ya está activo, resolver el filtrado una sola vez. Conservar resolución de pantalla, antialiasing y demás ajustes ajenos a las sombras. Ante un reemplazo desconocido, mantenerlo intacto e indicar el conflicto en el diagnóstico. Evitar que la caché reutilice la variante equivocada al cambiar de modo.
+
+### T10.3 · Mejorar calidad y coste según las capturas
+
+- [ ] Comparar PCF 3×3 con 5×5 y un patrón Poisson estable. Evitar rotaciones aleatorias por fotograma mientras no exista acumulación temporal. Medir coste y pérdida de detalle en ramas y pies de Link.
+- [ ] Si falta resolución, estudiar [LatteTexture.cpp](../../src/Cafe/HW/Latte/Core/LatteTexture.cpp) y `LatteThread.cpp`. Probar escala interna 1× y 2× sobre los mapas confirmados. Evitar seleccionar texturas solo por dimensiones o multiplicar dos veces una escala externa. Evaluar distancia por separado.
+- [ ] Si el mapa se desplaza a saltos, probar alinear la proyección de luz a texeles completos por cascada, manteniendo coherentes generación y lectura del mapa. Verificar cruces de cascada y movimiento del sol.
+- [ ] Para penumbra variable (PCSS), comprobar primero que se pueda leer profundidad sin comparar. El sampler observado devuelve resultados de comparación. Buscar oclusores requiere sus profundidades. Medir el beneficio antes de introducir otra vista o pase.
+
+### T10.4 · Estabilización temporal con RTX Lab
+
+- [ ] Localizar un factor de sombra separable antes de componer la iluminación. Revisar en `BotwMotion.h` cuándo se generan los vectores para DLSS. Si llegan tarde, evaluar reproyección de cámara con `BotwPose.h` y profundidad en el pase de sombras. Evitar reutilizar vectores de otro instante o aplicar jitter dos veces.
+- [ ] Aprovechar las comprobaciones de `BotwFlow.glsl.h` para rechazar historial fuera de pantalla y en desoclusiones. Limitar la acumulación cuando cambie la iluminación incluso sobre terreno inmóvil. Reiniciar al cargar, teletransportarse o cambiar de resolución. Si faltan datos fiables, conservar el filtro espacial.
+- [ ] Comparar con y sin historial antes de DLAA y en la salida final. Buscar estelas al moverse la sombra de Link, pérdida de detalle en la hierba y doble suavizado. Reservar sombras de contacto y trazado de rayos para T9.
+
+### Criterios de cierre
+
+Validar en BOTW EU v208 y US cuando estén disponibles. Repetir con caché fría y caliente. Usar la ficha inferior y registrar también escala efectiva, filtro, radio y coste GPU del pase en ms.
+
+| Prueba | Resultado esperado |
+|---|---|
+| Carpeta de packs vacía, RTX temporal apagado | El panel permite activar el filtro espacial y verificar qué variante se ejecuta |
+| Packs instalados pero desactivados | Mismo resultado que con la carpeta vacía |
+| Graphics activo con otra escala de sombras | Una sola escala efectiva y un solo filtro, sin cambiar el resto de ajustes |
+| Panel apagado, otro juego o variante desconocida | Se conserva la ruta anterior y no se asigna historial de sombras |
+| Giro, parada y movimiento de Link con DLAA y sin él | Menos parpadeo en secuencias equivalentes, sin halos, estelas ni sombras despegadas |
 
 ## Registro de validación en el PC
 
