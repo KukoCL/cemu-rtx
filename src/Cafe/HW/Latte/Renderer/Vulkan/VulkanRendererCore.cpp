@@ -18,6 +18,7 @@
 
 #include "BotwProbe.h"
 #include "BotwStreamline.h"
+#include "Cafe/HW/Latte/Renderer/HdrOutput.h"
 #include "BotwMotion.h"
 extern bool hasValidFramebufferAttached;
 
@@ -1692,6 +1693,10 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
         else
             vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
     }
+	if (pixelShader && pixelShader->baseHash == 0x37040a485a29d54eULL && m_state.activeFBO)
+		BotwMotion::ToneProbe::capture.sample(*this, m_state.currentCommandBuffer,
+			m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE], m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 1],
+			static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
 	if (botwFxaa && BotwMotion::Hud::enabled)
 	{
 		draw_endRenderPass();
@@ -1701,6 +1706,10 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
         if (!BotwSL::ready || BotwMotion::Hud::capture)
 			BotwMotion::Hud::snapshot(*this, m_state.currentCommandBuffer, m_state.activeFBO);
 	}
+	if (pixelShader && m_state.activeFBO)
+		BotwMotion::ToneProbe::highlights.afterDraw(*this, m_state.currentCommandBuffer, pixelShader->baseHash,
+			m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 1],
+			static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
 	LatteStreamout_FinishDrawcall(m_useHostMemoryForCache);
 }
 
@@ -1921,6 +1930,10 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
         else
             vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
     }
+	if (pixelShader && pixelShader->baseHash == 0x37040a485a29d54eULL && m_state.activeFBO)
+		BotwMotion::ToneProbe::capture.sample(*this, m_state.currentCommandBuffer,
+			m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE], m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 1],
+			static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
 	if (botwFxaa && BotwMotion::Hud::enabled)
 	{
 		draw_endRenderPass();
@@ -1931,6 +1944,10 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 			BotwMotion::Hud::snapshot(*this, m_state.currentCommandBuffer, m_state.activeFBO);
 	}
 
+	if (pixelShader && m_state.activeFBO)
+		BotwMotion::ToneProbe::highlights.afterDraw(*this, m_state.currentCommandBuffer, pixelShader->baseHash,
+			m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 1],
+			static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
 	LatteStreamout_FinishDrawcall(m_useHostMemoryForCache);
 }
 

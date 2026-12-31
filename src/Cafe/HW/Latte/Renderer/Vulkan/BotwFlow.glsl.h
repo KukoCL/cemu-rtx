@@ -5,8 +5,8 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0) uniform sampler2D depthTex;
 layout(binding=1,rg16f) uniform image2D velocity;
 layout(binding=2,std430) buffer Samples {
-    vec4 grid[345600];
-    vec4 seed[7200];
+    vec4 grid[GRID_SIZE];
+    vec4 seed[];
 };
 layout(binding=3) uniform sampler2D colorTex;
 layout(binding=4,std430) buffer History { uint frames[]; };
@@ -64,18 +64,34 @@ void main(){
     if(!inside(a)) return;
     ivec2 blockID=a/4;
     vec2 correction=unpackHalf2x16(frames[2*area+blockID.y*((size.x+3)/4)+blockID.x]);
-    ivec2 p=blockID*4+2;
+    ivec2 p=min(blockID*4+2,size-1);
 #else
     if(mode==2){
         ivec2 p=id*8+4;
-        if(!inside(p)) return;
+        if(any(greaterThanEqual(id,(size+7)/8))) return;
+        p=min(p,size-1);
         vec2 t=now(p), v=imageLoad(velocity,p).xy;
+#ifdef FG_EDGE_DEPTH
+        t.y=texelFetch(depthTex,ivec2(p.x,clamp(p.y,4,size.y-5)),0).r;
+#endif
         vec3 c=camera(p,t.y);
-        int k=3*(id.y*640+id.x);
+        int k=3*(id.y*((size.x+7)/8)+id.x);
+#ifdef RTX
+        // Reapply sample offsets only for comparisons to the jittered history.
+        vec2 lookup=v+oldJitter-jitter;
+        ivec2 q=p+ivec2(round(lookup));
+        vec2 prior=old(q);
+        ivec2 block=p/4;
+        vec2 delta=unpackHalf2x16(frames[2*area+block.y*((size.x+3)/4)+block.x]);
+        grid[k]=vec4(v,t.y,valid(p,c)?1.:0.);
+        grid[k+1]=vec4(c.xy-oldJitter+jitter,delta);
+        grid[k+2]=vec4(t.x,abs(t.x-prior.x),abs(prior.y-c.z)/max(.0015,.1*(1.-c.z)),inside(q)?1.:0.);
+#else
         grid[k]=vec4(v,t.y,valid(p,c)?1.:0.);
         grid[k+1]=vec4(c.xy,abs(t.x-old(p).x),abs(t.x-old(p+ivec2(round(v))).x));
-        vec4 hint=seed[(p.y/32)*160+p.x/32];
+        vec4 hint=seed[(p.y/32)*((size.x+31)/32)+p.x/32];
         grid[k+2]=vec4(abs(t.x-old(p+ivec2(round(clamp(c.xy,vec2(-512),vec2(512))))).x),hint.w,t.x,old(p).x);
+#endif
         return;
     }
     ivec2 base=id*4,p=base+2;
@@ -98,7 +114,7 @@ void main(){
             for(int i=0;i<5;i++) patchData[i]=now(p+samples[i]);
             float initial=score(q,expected),best=initial;
             ivec2 choice=q;
-            vec4 hint=seed[(p.y/32)*160+p.x/32];
+            vec4 hint=seed[(p.y/32)*((size.x+31)/32)+p.x/32];
             if(hint.w>0 && consistent(t.y,hint.z)){
                 ivec2 a=q+ivec2(round(hint.xy));
                 float cost=score(a,expected);
@@ -126,6 +142,7 @@ void main(){
 #else
     for(int y=0;y<4;y++) for(int x=0;x<4;x++){
         ivec2 a=base+ivec2(x,y);
+        if(!inside(a)) continue;
 #endif
         vec3 rgb=texelFetch(colorTex,a,0).rgb;
         vec2 v=vec2(dot(rgb,vec3(.2126,.7152,.0722)),texelFetch(depthTex,a,0).r);
@@ -160,6 +177,28 @@ void main(){
                     abs(old(a+ivec2(round(result))).x-v.x)){ result=candidate.xy; matched=true; }
             }
 #ifdef RTX
+#ifndef LEGACY_FLOW
+            // A rounded lookup can land just across a silhouette. For slow
+            // pans retain geometric motion only when another tap of the
+            // projected footprint agrees in depth and luminance.
+            if(!matched && m.z>=0. && m.z<=1.001){
+                vec2 motion=m.xy-oldJitter+jitter;
+                float speed=length(motion);
+                if(speed>=.5 && speed<float(size.x)/320.){
+                    ivec2 q=a+ivec2(round(m.xy));
+                    vec2 fraction=m.xy-round(m.xy);
+                    ivec2 axis=abs(fraction.x)>abs(fraction.y)
+                        ?ivec2(sign(fraction.x),0):ivec2(0,sign(fraction.y));
+                    if(inside(q+axis)){
+                        vec2 tap=old(q+axis);
+                        if(consistent(m.z,tap.y) && abs(tap.x-v.x)<.035){
+                            result=m.xy;
+                            matched=true;
+                        }
+                    }
+                }
+            }
+#endif
             // Failed depth matches on thin silhouettes must not pin history
             // to the screen during pans. Preserve any successful local match.
             // Threshold in render pixels: 16 at native width, 8 in Performance.

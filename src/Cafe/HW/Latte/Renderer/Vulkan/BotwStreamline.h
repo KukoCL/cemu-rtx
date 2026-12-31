@@ -10,7 +10,7 @@
 #include "sl_pcl.h"
 #include "sl_dlss_g.h"
 namespace BotwSL {
-constexpr unsigned outW=5120,outH=1440;
+inline unsigned outW=1280,outH=720;
 inline unsigned w=outW,h=outH;
 inline bool packed{}, initialized{},ready{},sr{},failed{};
 inline HMODULE module{};
@@ -146,30 +146,48 @@ inline bool start(){
 }
 inline bool selectRenderSize(const sl::DLSSOptimalSettings& settings){
     if(!sr){ w=outW; h=outH; return true; }
-    // Ultra Performance is fixed at one third, rounded by NGX (1707 x 480).
-    // No aligned 32:9 neighbour is legal for this mode.
-    if(options.mode==sl::DLSSMode::eUltraPerformance){
-        if(settings.optimalRenderWidth!=(outW+1)/3 || settings.optimalRenderHeight!=outH/3) return false;
-        w=settings.optimalRenderWidth;
-        h=settings.optimalRenderHeight;
-        return true;
+    const unsigned xOpt=settings.optimalRenderWidth, yOpt=settings.optimalRenderHeight;
+    auto legal=[&](unsigned x,unsigned y){
+        return x>=32 && y>=32 && x<=outW && y<=outH &&
+            x>=settings.renderWidthMin && y>=settings.renderHeightMin &&
+            (!settings.renderWidthMax || x<=settings.renderWidthMax) &&
+            (!settings.renderHeightMax || y<=settings.renderHeightMax);
+    };
+    if(!legal(xOpt,yOpt)) return false;
+    // Fixed-ratio modes and unusual aspects can require partial workgroups.
+    w=xOpt; h=yOpt;
+    if(options.mode==sl::DLSSMode::eUltraPerformance) return true;
+    // Prefer exact aspect and whole 4x4 patches near NGX's recommendation.
+    // For Quality stay within its pixel budget. Never force a wide aspect.
+    unsigned distance=std::min(128u,xOpt/16+1);
+    for(unsigned x=32;x<outW;x+=32){
+        if(options.mode==sl::DLSSMode::eMaxQuality && x>xOpt) break;
+        unsigned y=x*outH/outW;
+        if(y%4 || y*outW!=x*outH || !legal(x,y)) continue;
+        unsigned delta=x>xOpt?x-xOpt:xOpt-x;
+        if(delta<distance){ w=x; h=y; distance=delta; }
     }
-    // 128x36 is the smallest exact 32:9 increment that keeps complete
-    // 4x4 flow blocks and 32-pixel compute workgroups across the width.
-    // Snap to the closest legal size, keeping the original native HUD.
-    unsigned best=0, distance=outW;
-    for(unsigned i=1;i<outW/128;i++){
-        const unsigned x=i*128, y=i*36;
-        if(x<settings.renderWidthMin || y<settings.renderHeightMin ||
-           (settings.renderWidthMax && x>settings.renderWidthMax) ||
-           (settings.renderHeightMax && y>settings.renderHeightMax)) continue;
-        // Stay within the SDK's Quality pixel budget when alignment requires rounding.
-        if(options.mode==sl::DLSSMode::eMaxQuality && x>settings.optimalRenderWidth && best) break;
-        unsigned delta=x>settings.optimalRenderWidth ? x-settings.optimalRenderWidth : settings.optimalRenderWidth-x;
-        if(delta<distance){ best=i; distance=delta; }
+    return true;
+}
+inline bool displaySize(){
+    // Graphic pack shader constants, textures and DLSS must agree for the
+    // whole title session. Window resizes only change the presentation pass.
+    auto hwnd=static_cast<HWND>(WindowSystem::GetWindowInfo().window_main.surface);
+    MONITORINFOEXW info{};
+    info.cbSize=sizeof(info);
+    DEVMODEW mode{};
+    mode.dmSize=sizeof(mode);
+    if(!GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&info) ||
+       !EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)) return false;
+    unsigned x=mode.dmPelsWidth,y=mode.dmPelsHeight;
+    if(BotwRtxMode::Diagnostics()){
+        if(const char* value=std::getenv("CEMU_RTX_OUTPUT")){
+            char extra;
+            if(std::sscanf(value,"%ux%u%c",&x,&y,&extra)!=2) return false;
+        }
     }
-    if(!best || distance>=128) return false;
-    w=best*128; h=best*36;
+    if(x<320 || y<180 || x>16384 || y>16384) return false;
+    w=outW=x; h=outH=y;
     return true;
 }
 inline void attach(VkPhysicalDevice physical){
@@ -183,6 +201,11 @@ inline void attach(VkPhysicalDevice physical){
     void* fn=nullptr;
     if(!check(slGetFeatureFunction(feature,"slDLSSSetOptions",fn),"DLSS options function") || !fn) return;
     setOptions=reinterpret_cast<PFun_slDLSSSetOptions*>(fn);
+    if(!displaySize()){
+        cemuLog_log(LogType::Force,"RTX Lab cannot determine a valid monitor size");
+        failed=true;
+        return;
+    }
     options.outputWidth=outW; options.outputHeight=outH;
 
     options.colorBuffersHDR=sl::eFalse;
@@ -191,7 +214,7 @@ inline void attach(VkPhysicalDevice physical){
     sl::DLSSOptimalSettings optimal{};
     if(!check(reinterpret_cast<PFun_slDLSSGetOptimalSettings*>(fn)(options,optimal),"optimal settings")) return;
     if(!selectRenderSize(optimal)){
-        cemuLog_log(LogType::Force,"RTX Lab no aligned 32:9 render size for {}x{} in {}x{}..{}x{}, using native rendering",
+        cemuLog_log(LogType::Force,"RTX Lab no legal render size for {}x{} in {}x{}..{}x{}, using native rendering",
             optimal.optimalRenderWidth,optimal.optimalRenderHeight,optimal.renderWidthMin,optimal.renderHeightMin,optimal.renderWidthMax,optimal.renderHeightMax);
         w=outW; h=outH; failed=true; return;
     }
@@ -234,7 +257,7 @@ inline void stop(){
     module=nullptr;
     initialized=ready=failed=sr=false;
     completed=0; pending=~0ull;
-    w=outW; h=outH;
+    w=outW=1280; h=outH=720;
 }
 struct Image {
     VkImage image{};
@@ -377,7 +400,7 @@ inline void resolve(VkCommandBuffer cmd,LatteTextureViewVk* dst,uint64 frame){
     pacing.scene=true;
     ++completed;
     if(completed==1 || completed==60)
-        if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"RTX Lab {} evaluate OK, frame {} ({}x{} -> 5120x1440) before HUD, count {}",sr?"DLSS SR":"DLAA",frame,w,h,completed);
+        if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"RTX Lab {} evaluate OK, frame {} ({}x{} -> {}x{}) before HUD, count {}",sr?"DLSS SR":"DLAA",frame,w,h,outW,outH,completed);
 }
 }
 PFN_vkCreateInstance BotwStartSL(){
@@ -389,6 +412,14 @@ PFN_vkCreateDevice BotwDeviceSL(){
 }
 void BotwAttachSL(VkPhysicalDevice physical){BotwSL::attach(physical);}
 bool BotwJitterActive(){ return BotwSL::ready; }
+bool BotwGetRenderSize(unsigned& width,unsigned& height){
+    if(!BotwSL::ready) return false;
+    width=BotwSL::w; height=BotwSL::h;
+    return true;
+}
+void BotwGetOutputSize(unsigned& width,unsigned& height){
+    width=BotwSL::outW; height=BotwSL::outH;
+}
 bool BotwGetSRSize(unsigned& width,unsigned& height){
     if(!BotwSL::ready || !BotwSL::sr) return false;
     width=BotwSL::w; height=BotwSL::h;

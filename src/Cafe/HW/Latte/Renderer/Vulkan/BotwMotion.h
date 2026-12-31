@@ -8,8 +8,12 @@ namespace BotwMotion
 // EU v208 laboratory profile. Never replace a game attachment.
 inline unsigned& W=BotwSL::w;
 inline unsigned& H=BotwSL::h;
-constexpr unsigned slots=8, sampleBytes=5120/8*1440/8*48;
-constexpr unsigned bytes=sampleBytes+7200*16;
+constexpr unsigned slots=8;
+inline unsigned sampleBytes{},previewBytes{},bytes{},previewOffset{};
+inline bool trace{};
+inline unsigned traceCount{};
+inline unsigned seedColumns(){ return (W+31)/32; }
+inline unsigned seedRows(){ return (H+31)/32; }
 #include "BotwFlow.glsl.h"
 
 struct Slot {
@@ -60,6 +64,19 @@ struct Resources {
     }
     bool init(VulkanRenderer& r){
         d=r.GetLogicalDevice();
+        sampleBytes=((W+7)/8)*((H+7)/8)*48;
+        previewBytes=((BotwSL::outW+3)/4)*((BotwSL::outH+3)/4)*8;
+        const char* flag=std::getenv("CEMU_RTX_TRACE");
+        trace=BotwSL::ready && BotwRtxMode::Diagnostics() && flag && std::string_view(flag)=="1";
+        traceCount=0;
+        unsigned flowBytes=sampleBytes+seedColumns()*seedRows()*16;
+        // The optional HUD and motion readbacks may share a frame, not bytes.
+        previewOffset=trace ? (flowBytes+255)&~255u : 0;
+        bytes=std::max(previewOffset+previewBytes,flowBytes);
+        VkPhysicalDeviceProperties limits{};
+        vkGetPhysicalDeviceProperties(r.GetPhysicalDevice(),&limits);
+        if(uint64(W)*H*8+uint64((W+3)/4)*((H+3)/4)*4>limits.limits.maxStorageBufferRange ||
+           bytes>limits.limits.maxStorageBufferRange) return false;
         VkPhysicalDeviceMemoryProperties props;
         vkGetPhysicalDeviceMemoryProperties(r.GetPhysicalDevice(),&props);
         auto alloc=[&](VkMemoryRequirements req,VkMemoryPropertyFlags flags,VkDeviceMemory& out){
@@ -115,7 +132,10 @@ struct Resources {
             if(vkAllocateDescriptorSets(d,&ai,&s.set)||vkCreateBuffer(d,&bi,nullptr,&s.buf)) return false;
             vkGetBufferMemoryRequirements(d,s.buf,&req);
             constexpr auto mapped=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-            if((!(BotwSL::sr && alloc(req,mapped|VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,s.mem)) &&
+            // Reading a capture directly from write-combined BAR memory can
+            // stall the render thread. Prefer cached RAM only for traces.
+            const auto preferred=trace?VK_MEMORY_PROPERTY_HOST_CACHED_BIT:VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            if((!((trace || BotwSL::sr) && alloc(req,mapped|preferred,s.mem)) &&
                 !alloc(req,mapped,s.mem))||
                 vkBindBufferMemory(d,s.buf,s.mem,0)||vkMapMemory(d,s.mem,0,bytes,0,&s.map)) return false;
         }
@@ -123,6 +143,9 @@ struct Resources {
         VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,nullptr,0,1,&layout,1,&range};
         if(vkCreatePipelineLayout(d,&pli,nullptr,&pl)) return false;
         std::string glsl=shader;
+        glsl.insert(glsl.find('\n')+1,"#define GRID_SIZE "+std::to_string(sampleBytes/16)+"\n");
+        if(trace && std::getenv("CEMU_RTX_LEGACY_FLOW"))
+            glsl.insert(glsl.find('\n')+1,"#define LEGACY_FLOW 1\n");
         if(BotwSL::ready) glsl.insert(glsl.find('\n')+1,"#define RTX 1\n");
         if(BotwSL::pacing.generation) glsl.insert(glsl.find('\n')+1,"#define FG_EDGE_DEPTH 1\n");
         if(BotwSL::packed) glsl.insert(glsl.find('\n')+1,"#define PACKED 1\n");
@@ -154,6 +177,8 @@ inline glm::vec4 viewport, oldViewport;
 inline std::ofstream output;
 #include "BotwPose.h"
 #include "BotwHud.h"
+#include "BotwToneProbe.h"
+#include "BotwHighlights.h"
 
 inline void collect(VulkanRenderer& r){
     for(auto& s:gpu.ring){
@@ -175,7 +200,9 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
         std::error_code ec;
         bool botw=BotwRtxMode::IsBotw(CafeSystem::GetForegroundTitleId());
         bool phase5=botw && ((BotwSL::ready && !BotwSL::failed) || fs::exists(ActiveSettings::GetUserDataPath("phase5.on"),ec));
-        Hud::begin(phase5,phase5 && fs::exists(ActiveSettings::GetUserDataPath("hud-capture.on"),ec));
+        if(trace && !traceCount && output.is_open() && !output.fail() && fs::exists(ActiveSettings::GetUserDataPath("dlss-trace.on"),ec))
+            traceCount=1;
+        Hud::begin(phase5,phase5 && ((trace && traceCount && traceCount<=24) || fs::exists(ActiveSettings::GetUserDataPath("hud-capture.on"),ec)));
         enabled=phase5 || (botw && fs::exists(ActiveSettings::GetUserDataPath("motion.on"),ec));
         if(!enabled) history=false;
     }
@@ -183,14 +210,17 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
     const auto size=fb->GetExtend();
     if(ps && ps->baseHash==0xf14bb57cd5c9cb77ULL)
         return depth && size.width==BotwSL::outW && size.height==BotwSL::outH && fb->colorBuffer[0].texture;
-    if(size.width!=W || size.height!=H) return false;
+    // Standalone motion/HUD probes have no Streamline session. Discover
+    // their dimensions from the validated game camera before allocating.
+    bool discover=!BotwSL::ready && !gpu.d && !depth;
+    if(!size.width || !size.height || (!discover && (size.width!=W || size.height!=H))) return false;
     // The foliage depth prepass precedes the first G-buffer draw. It uses
     // the same camera and must rasterize at exactly the same sample position.
     if(!fb->hasDepthBuffer()) return false;
     auto* z=static_cast<LatteTextureViewVk*>(fb->depthBuffer.texture);
     const auto* reg=LatteGPUState.contextRegister+mmSQ_VTX_UNIFORM_BLOCK_START+7;
     if(reg[1]!=2335 || uint32(z->baseTexture->format)!=0x80e || z->firstMip || z->firstSlice ||
-       z->dim!=Latte::E_DIM::DIM_2D || std::abs(v.width-W)>.01f || std::abs(std::abs(v.height)-H)>.01f || v.maxDepth==v.minDepth) return false;
+       z->dim!=Latte::E_DIM::DIM_2D || std::abs(v.width-size.width)>.01f || std::abs(std::abs(v.height)-size.height)>.01f || v.maxDepth==v.minDepth) return false;
     if(depth){
         if(depth==z && fb->calculateNumColorBuffers()) recordPose(vs,index,count,base);
         return false;
@@ -198,7 +228,7 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
     float a[74];
     if(!BotwProbe::copyUniform(a,reg[0],sizeof(a))) return false;
     for(float x:a) if(!std::isfinite(x)) return false;
-    if(a[72]!=1280 || a[73]!=720 || a[42]!=-1 || a[28]<=0 || std::abs(a[33]/a[28]-32./9)>.01) return false;
+    if(a[72]!=1280 || a[73]!=720 || a[42]!=-1 || a[28]<=0 || std::abs(a[33]/a[28]-double(size.width)/size.height)>.01) return false;
     glm::dmat4 view(1), proj(1);
     for(int i=0;i<16;i++){
         vp[i%4][i/4]=a[12+i];
@@ -209,6 +239,10 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
     auto diff=proj*view-vp;
     for(int i=0;i<16;i++) if(std::abs(diff[i%4][i/4])>.002) return false;
     auto inv=glm::inverse(view);
+    if(discover){
+        BotwSL::outW=W=size.width;
+        BotwSL::outH=H=size.height;
+    }
     BotwSL::projection=proj; BotwSL::invView=inv;
     eye=glm::dvec3(inv[3]);
     forward=glm::dvec3(inv[2]);
@@ -233,6 +267,11 @@ inline void run(VulkanRenderer& r,VkCommandBuffer cmd,LatteTextureViewVk* color)
             failed=true;
             gpu.destroy();
             return;
+        }
+        if(trace){
+            output.open(ActiveSettings::GetUserDataPath("dlss-trace.bin"),std::ios::binary|std::ios::trunc);
+            uint32 header[]={W,H,BotwSL::outW,BotwSL::outH};
+            output.write("DLV1",4).write(reinterpret_cast<char*>(header),sizeof(header));
         }
         if(!Hud::enabled) output.open(ActiveSettings::GetUserDataPath("flow.bin"),std::ios::binary|std::ios::trunc);
         if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"BOTW motion {}x{} viewport {} {} {}",W,H,viewport.x,viewport.y,viewport.z);
@@ -278,7 +317,10 @@ inline void run(VulkanRenderer& r,VkCommandBuffer cmd,LatteTextureViewVk* color)
     gpu.used=true;
     vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,gpu.pipeline);
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,gpu.pl,0,1,&s.set,0,nullptr);
-    bool valid=history && frame==sLastFrame+1 && viewport==oldViewport &&
+    // A cut can change FOV without moving the eye or changing the viewport.
+    static double lastFocal{};
+    double focal=BotwSL::projection[1][1];
+    bool valid=history && std::abs(focal-lastFocal)<.20*std::abs(lastFocal) && frame==sLastFrame+1 && viewport==oldViewport &&
         glm::distance(eye,oldEye)<10 && glm::dot(forward,oldForward)>.9;
     struct Push { glm::mat4 matrix; glm::vec4 vp; int mode; float pad; float jitter[4]; };
     static_assert(offsetof(Push,mode)==80 && offsetof(Push,jitter)==88);
@@ -310,7 +352,15 @@ inline void run(VulkanRenderer& r,VkCommandBuffer cmd,LatteTextureViewVk* color)
     s.frame=frame;
     s.cmd=r.GetCurrentCommandBufferId();
     s.capture=!Hud::enabled && valid && frame%18==0 && output.is_open() && output.tellp()<std::streampos(256*1024*1024);
+    if(trace && traceCount && traceCount<=24 && valid){
+        constexpr unsigned budget=256*1024*1024;
+        if(output && traceCount<=(budget-20)/(sampleBytes+8)){
+            s.capture=true;
+            ++traceCount;
+        }else traceCount=25;
+    }
     if(s.capture){
+        vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,gpu.pipeline);
         VkMemoryBarrier read{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT};
         vkCmdPipelineBarrier(cmd,compute,compute,0,1,&read,0,nullptr,0,nullptr);
         push.mode=2;
@@ -334,11 +384,25 @@ inline void run(VulkanRenderer& r,VkCommandBuffer cmd,LatteTextureViewVk* color)
     oldEye=eye;
     oldForward=forward;
     oldViewport=viewport;
+    lastFocal=focal;
     sLastFrame=frame;
     history=true;
 }
 }
+bool BotwHighlightViews(VkImageView& guide,VkImageView& clean){
+    auto& h=BotwMotion::ToneProbe::highlights;
+    if(!h.clean || h.serial!=LatteGPUState.frameCounter) return false;
+    guide=h.guide.view;
+    clean=h.clean;
+    if(!h.logged && BotwRtxMode::Diagnostics()){
+        cemuLog_log(LogType::Force,"RTX Lab BOTW HDR guide {}x{} shared={}",h.guide.width,h.guide.height,h.clean!=h.reference.view);
+        h.logged=true;
+    }
+    return true;
+}
 void BotwPresentHud(VulkanRenderer& r,VkCommandBuffer cmd){
+    BotwMotion::ToneProbe::highlights.clean=nullptr;
+    BotwMotion::ToneProbe::highlights.serial=~0ull;
     BotwMotion::Hud::present(r,cmd);
     BotwBench::meter.mark(cmd,7);
     BotwBench::meter.mask=0;
@@ -351,6 +415,8 @@ void BotwMotionDevice(bool available){
     using namespace BotwMotion;
     supported=available;
     if(!available){
+        ToneProbe::highlights.release();
+        ToneProbe::capture.release();
         BotwBench::meter.close();
         BotwSL::stop();
         Hud::state.destroy();
@@ -359,7 +425,7 @@ void BotwMotionDevice(bool available){
         gpu.destroy();
         buffers[0].clear(); buffers[1].clear();
         if(output.is_open()) output.close();
-        failed=enabled=history=false;
+        failed=enabled=history=trace=false;
         frame=last=~0ull;
         depth=nullptr;
     }

@@ -59,8 +59,9 @@ inline void recordPose(LatteDecompilerShader* vs,uint32 index,uint32 count,uint3
 }
 inline void projectPoses(void* buf,bool valid){
     // Mapped upload memory may be write-combined. Do all random accesses in cached RAM.
-    static glm::vec4 cells[7200];
-    std::memset(cells,0,sizeof(cells));
+    static std::vector<glm::vec4> cells;
+    const int cols=seedColumns(), rows=seedRows();
+    cells.assign(cols*rows,glm::vec4(0));
     auto& poses=currentPoses();
     auto& oldPoses=buffers[1-current];
     if(valid) for(auto& pose:poses.items){
@@ -82,14 +83,14 @@ inline void projectPoses(void* buf,bool valid){
             if(!(glm::length(delta)>.6 && glm::length(delta)<96)) continue;
             int x=int((cur.x+1)*W/64),y=int((cur.y*viewport.z+1)*H/64);
             float d=float((cur.z-viewport.y)/viewport.x);
-            for(int j=std::max(0,y-1);j<=std::min(44,y+1);j++)
-                for(int k=std::max(0,x-1);k<=std::min(159,x+1);k++){
-                    auto& cell=cells[j*160+k];
+            for(int j=std::max(0,y-1);j<=std::min(rows-1,y+1);j++)
+                for(int k=std::max(0,x-1);k<=std::min(cols-1,x+1);k++){
+                    auto& cell=cells[j*cols+k];
                     if(!cell.w || cell.z>d)
                         cell={float(delta.x),float(delta.y),d,pose.count>1?2.f:1.f};
                 }
         }
     }
-    std::memcpy(static_cast<char*>(buf)+sampleBytes,cells,sizeof(cells));
+    std::memcpy(static_cast<char*>(buf)+sampleBytes,cells.data(),cells.size()*sizeof(glm::vec4));
     current=1-current;
 }

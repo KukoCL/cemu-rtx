@@ -11,6 +11,7 @@ layout(binding=3,std430) buffer Preview { uvec2 pair[]; };
 layout(push_constant) uniform Phase { int phase; };
 void main(){
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(p,imageSize(clean)))) return;
     vec4 c=texelFetch(source,p,0);
     if(phase==0){
         imageStore(clean,p,c);
@@ -22,7 +23,7 @@ void main(){
     float mask=step(1.5/255.,max(max(diff.r,diff.g),diff.b));
     imageStore(overlay,p,vec4(c.rgb*mask,mask));
     if(phase==2 && all(equal(p%4,ivec2(2))))
-        pair[(p.y/4)*1280+p.x/4]=uvec2(packUnorm4x8(scene),packUnorm4x8(vec4(c.rgb,mask)));
+        pair[(p.y/4)*((imageSize(clean).x+3)/4)+p.x/4]=uvec2(packUnorm4x8(scene),packUnorm4x8(vec4(c.rgb,mask)));
 }
 )glsl";
 struct Layer {
@@ -149,15 +150,16 @@ inline bool shift(VkCommandBuffer cmd,CachedFBOVk* fb,const VkViewport& v){
     if(!fb->calculateNumColorBuffers()) ++depthOnly;
     return true;
 }
-constexpr unsigned previewBytes=1280*360*8;
-static_assert(previewBytes<=sampleBytes);
+
 inline void collectPreview(VulkanRenderer& r){
     if(!state.readback) return;
     auto& s=gpu.ring[state.previewIndex];
     if(!r.HasCommandBufferFinished(s.cmd)) return;
-    std::ofstream file(ActiveSettings::GetUserDataPath("hud.bin"),std::ios::binary);
+    std::ofstream file(ActiveSettings::GetUserDataPath(trace?"dlss-hud.bin":"hud.bin"),std::ios::binary);
+    uint32 dims[]={(BotwSL::outW+3)/4,(BotwSL::outH+3)/4};
+    file.write("HUD1",4).write(reinterpret_cast<char*>(dims),sizeof(dims));
     file.write(reinterpret_cast<char*>(&s.frame),8);
-    file.write(static_cast<char*>(s.map),previewBytes);
+    file.write(static_cast<char*>(s.map)+previewOffset,previewBytes);
     state.saved=bool(file);
     state.readback=false;
 }
@@ -173,7 +175,7 @@ inline void dispatch(VulkanRenderer& r,VkCommandBuffer cmd,int mode){
         VkDescriptorImageInfo src{tex->GetDefaultTextureSampler(false),view->m_textureImageView,tex->GetBaseImage()->GetDefaultLayout()};
         VkDescriptorImageInfo clean{VK_NULL_HANDLE,state.clean.view,VK_IMAGE_LAYOUT_GENERAL};
         VkDescriptorImageInfo hud{VK_NULL_HANDLE,state.overlay.view,VK_IMAGE_LAYOUT_GENERAL};
-        VkDescriptorBufferInfo buf{s.buf,0,previewBytes};
+        VkDescriptorBufferInfo buf{s.buf,previewOffset,previewBytes};
         VkWriteDescriptorSet writes[]={
             {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,set,0,0,1,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,&src},
             {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,set,1,0,1,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,&clean},
@@ -197,7 +199,7 @@ inline void dispatch(VulkanRenderer& r,VkCommandBuffer cmd,int mode){
     vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,state.pipeline);
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,state.pl,0,1,&set,0,nullptr);
     vkCmdPushConstants(cmd,state.pl,VK_SHADER_STAGE_COMPUTE_BIT,0,4,&mode);
-    vkCmdDispatch(cmd,BotwSL::outW/8,BotwSL::outH/8,1);
+    vkCmdDispatch(cmd,(BotwSL::outW+7)/8,(BotwSL::outH+7)/8,1);
     VkMemoryBarrier after{VK_STRUCTURE_TYPE_MEMORY_BARRIER,nullptr,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_HOST_READ_BIT};
     vkCmdPipelineBarrier(cmd,cs,all|VK_PIPELINE_STAGE_HOST_BIT,0,1,&after,0,nullptr,0,nullptr);
     s.cmd=r.GetCurrentCommandBufferId();
@@ -230,7 +232,7 @@ inline void present(VulkanRenderer& r,VkCommandBuffer cmd){
         state.readback=true;
     }
     if(capture && state.count<=24){
-        if(!log.is_open()) log.open(ActiveSettings::GetUserDataPath("jitter.tsv"),std::ios::trunc);
+        if(!log.is_open()) log.open(ActiveSettings::GetUserDataPath(trace?"dlss-jitter.tsv":"jitter.tsv"),std::ios::trunc);
         log<<frame<<'\t'<<jitter.x<<'\t'<<jitter.y<<'\t'<<shifted<<'\t'<<preview<<std::endl;
     }
 }

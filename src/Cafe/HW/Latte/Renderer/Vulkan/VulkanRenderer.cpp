@@ -1,5 +1,7 @@
 #include "config/BotwRtxMode.h"
+#include "Cafe/HW/Latte/Renderer/HdrOutput.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
+#include "HdrGaming.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
@@ -713,6 +715,7 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	vkGetPhysicalDeviceFeatures2(m_physicalDevice, &deviceFeatures2);
 
 	deviceFeatures.independentBlend = VK_TRUE;
+	deviceFeatures.fragmentStoresAndAtomics = GetConfig().hdrEnabled && deviceFeatures2.features.fragmentStoresAndAtomics;
 	deviceFeatures.shaderStorageImageExtendedFormats = deviceFeatures2.features.shaderStorageImageExtendedFormats;
 	uint32 familyCount{};
 	vkGetPhysicalDeviceQueueFamilyProperties(m_physicalDevice, &familyCount, nullptr);
@@ -887,6 +890,8 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	CreateCommandPool();
 	CreateCommandBuffers();
 	CreateDescriptorPool();
+	if (deviceFeatures.fragmentStoresAndAtomics)
+		InitHdrCapture();
 	swapchain_createDescriptorSetLayout();
 
 	// extension info
@@ -954,6 +959,9 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 
 VulkanRenderer::~VulkanRenderer()
 {
+#ifdef _WIN32
+	HdrGaming::session.stop();
+#endif
 	SubmitCommandBuffer();
 	WaitDeviceIdle();
 	WaitCommandBufferFinished(GetCurrentCommandBufferId());
@@ -995,6 +1003,15 @@ VulkanRenderer::~VulkanRenderer()
 	DeleteNullObjects();
 
 	// delete buffers
+	HdrOutput::format = HdrOutput::Format::SDR;
+	HdrOutput::canCapture = false;
+	HdrOutput::latest.store(nullptr);
+	if (m_hdrCapture.mapped)
+	{
+		vkUnmapMemory(m_logicalDevice, m_hdrCapture.readbackMemory);
+		memoryManager->DeleteBuffer(m_hdrCapture.readback, m_hdrCapture.readbackMemory);
+		memoryManager->DeleteBuffer(m_hdrCapture.storage, m_hdrCapture.storageMemory);
+	}
 	memoryManager->DeleteBuffer(m_uniformVarBuffer, m_uniformVarBufferMemory);
 	memoryManager->DeleteBuffer(m_textureReadbackBuffer, m_textureReadbackBufferMemory);
 	memoryManager->DeleteBuffer(m_xfbRingBuffer, m_xfbRingBufferMemory);
@@ -1640,6 +1657,7 @@ std::vector<const char*> VulkanRenderer::CheckInstanceExtensionSupport(FeatureCo
 #ifdef _WIN32
 	extern float cemuVkHdrPeak;
 	cemuVkHdrPeak = 0.0f;
+	HdrGaming::requested = GetConfig().hdr10PlusGaming;
 	if (GetConfig().hdrEnabled)
 	{
 		if (isExtensionAvailable(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))
@@ -1989,6 +2007,9 @@ void VulkanRenderer::Initialize()
 
 void VulkanRenderer::Shutdown()
 {
+#ifdef _WIN32
+	HdrGaming::session.stop();
+#endif
 	SubmitCommandBuffer();
 	WaitDeviceIdle();
 	// stop compilation threads
@@ -2562,7 +2583,7 @@ void VulkanRenderer::CreatePipelineCache()
 
 void VulkanRenderer::swapchain_createDescriptorSetLayout()
 {
-	VkDescriptorSetLayoutBinding bindings[2]{};
+	VkDescriptorSetLayoutBinding bindings[5]{};
 	VkDescriptorSetLayoutBinding& samplerLayoutBinding = bindings[0];
 	samplerLayoutBinding.binding = 0;
 	samplerLayoutBinding.descriptorCount = 1;
@@ -2575,10 +2596,13 @@ void VulkanRenderer::swapchain_createDescriptorSetLayout()
 	uniformBufferBinding.descriptorCount = 1;
 	uniformBufferBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 	uniformBufferBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+	bindings[2] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+	bindings[3] = {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+	bindings[4] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
 
 	VkDescriptorSetLayoutCreateInfo layoutInfo = {};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	layoutInfo.bindingCount = std::size(bindings);
+	layoutInfo.bindingCount = m_hdrCapture.mapped ? 5 : 4;
 	layoutInfo.pBindings = bindings;
 
 	if (vkCreateDescriptorSetLayout(m_logicalDevice, &layoutInfo, nullptr, &m_swapchainDescriptorSetLayout) != VK_SUCCESS)
@@ -3364,6 +3388,93 @@ void VulkanRenderer::ClearColorImage(LatteTextureVk* vkTexture, uint32 sliceInde
 	vkTexture->SetImageLayout(subresourceRange, outputLayout);
 }
 
+void VulkanRenderer::InitHdrCapture()
+{
+	auto& c = m_hdrCapture;
+	constexpr auto bytes = sizeof(HdrOutput::Samples);
+	constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	if (!memoryManager->CreateBuffer(bytes, usage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, c.storage, c.storageMemory))
+		return;
+	if (!memoryManager->CreateBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, c.readback, c.readbackMemory))
+	{
+		memoryManager->DeleteBuffer(c.storage, c.storageMemory);
+		return;
+	}
+	if (vkMapMemory(m_logicalDevice, c.readbackMemory, 0, bytes, 0, &c.mapped) != VK_SUCCESS)
+	{
+		memoryManager->DeleteBuffer(c.storage, c.storageMemory);
+		memoryManager->DeleteBuffer(c.readback, c.readbackMemory);
+		c.mapped = nullptr;
+		return;
+	}
+	HdrOutput::canCapture = true;
+}
+
+bool VulkanRenderer::BeginHdrCapture(int width, int height, float peak)
+{
+	auto& c = m_hdrCapture;
+	const auto request = HdrOutput::request.load();
+	if (!request || width <= 0 || height <= 0)
+		return false;
+
+	// One request in flight. Never wait on a GPU fence from the dialog.
+	if (c.request)
+	{
+		if (!HasCommandBufferFinished(c.command))
+			return false;
+		if (c.request == request)
+		{
+			auto frame = std::make_shared<HdrOutput::Frame>();
+			memcpy(&frame->samples, c.mapped, sizeof(frame->samples));
+			frame->width = c.width;
+			frame->height = c.height;
+			frame->peak = c.peak;
+			if (BotwRtxMode::Diagnostics() && BotwRtxMode::IsBotw(CafeSystem::GetForegroundTitleId()))
+			{
+				uint32_t pixels = 0;
+				for (auto count : frame->samples.recoveredPixels)
+					pixels += count;
+				cemuLog_log(LogType::Force, "RTX Lab HDR recovery pixels={} maxDelta={} nits", pixels, frame->samples.maxDelta);
+			}
+			HdrOutput::latest.store(std::move(frame));
+			auto completed = request;
+			HdrOutput::request.compare_exchange_strong(completed, 0);
+			c.request = 0;
+			return false;
+		}
+	}
+	c.request = request;
+	c.command = GetCurrentCommandBufferId();
+	c.width = width;
+	c.height = height;
+	c.peak = peak;
+	auto cmd = m_state.currentCommandBuffer;
+	vkCmdFillBuffer(cmd, c.storage, 0, sizeof(HdrOutput::Samples), 0);
+	VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+	                     0, 1, &barrier, 0, nullptr, 0, nullptr);
+	return true;
+}
+
+void VulkanRenderer::EndHdrCapture()
+{
+	auto cmd = m_state.currentCommandBuffer;
+	VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+	barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+	                     0, 1, &barrier, 0, nullptr, 0, nullptr);
+	VkBufferCopy copy{0, 0, sizeof(HdrOutput::Samples)};
+	vkCmdCopyBuffer(cmd, m_hdrCapture.storage, m_hdrCapture.readback, 1, &copy);
+	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+	vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+	                     0, 1, &barrier, 0, nullptr, 0, nullptr);
+}
+
 void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutputShader* shader, bool useLinearTexFilter, sint32 imageX, sint32 imageY, sint32 imageWidth, sint32 imageHeight, bool padView, bool clearBackground)
 {
 	if(!AcquireNextSwapchainImage(!padView))
@@ -3407,11 +3518,15 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 
 	auto sampler = texViewVk->GetDefaultTextureSampler(useLinearTexFilter);
 	auto outputUniforms = shader->FillUniformBlockBuffer(*texView, {imageWidth, imageHeight}, padView);
+	VkImageView guide{}, clean{};
+	extern bool BotwHighlightViews(VkImageView&, VkImageView&);
+	if (!padView && chainInfo.m_surfaceFormat.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+		outputUniforms.botwHighlights = BotwHighlightViews(guide, clean);
 	auto outputUniformOffset = uniformData_uploadUniformDataBufferGetOffset({(uint8*)&outputUniforms, sizeof(decltype(outputUniforms))});
 
 	auto drawOutput = [&](const VkRenderPassBeginInfo& pass, VkImageView view, VkImageLayout layout)
 	{
-		auto descriptors = backbufferBlit_createDescriptorSet(view, layout, sampler);
+		auto descriptors = backbufferBlit_createDescriptorSet(view, layout, sampler, guide, clean);
 		auto cmd = m_state.currentCommandBuffer;
 		vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
 		if (clearBackground)
@@ -3439,8 +3554,27 @@ void VulkanRenderer::DrawBackbufferQuad(LatteTextureView* texView, RendererOutpu
 			BotwTagDisplay(m_state.currentCommandBuffer, viewport);
 		}
 	}
+	// Only the final TV draw measures luminance. The HUD-less FG input above
+	// keeps the same calibration and never writes diagnostic data.
+	bool capture = false;
+	if (!padView)
+	{
+		const auto space = chainInfo.m_surfaceFormat.colorSpace;
+		const auto format = space == VK_COLOR_SPACE_HDR10_ST2084_EXT ? HdrOutput::Format::HDR10 :
+			space == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT ? HdrOutput::Format::ScRGB : HdrOutput::Format::SDR;
+		HdrOutput::format.store(format, std::memory_order_relaxed);
+		capture = format != HdrOutput::Format::SDR && m_hdrCapture.mapped &&
+			BeginHdrCapture(imageWidth, imageHeight, outputUniforms.hdrPeak);
+		if (capture)
+		{
+			outputUniforms.hdrCaptureOrigin = {float(imageX), float(imageY)};
+			outputUniformOffset = uniformData_uploadUniformDataBufferGetOffset({(uint8*)&outputUniforms, sizeof(outputUniforms)});
+		}
+	}
 	auto* tv = texViewVk->GetSamplerView(LatteTextureViewVk::LATTE_RGBA_SWIZZLE);
 	drawOutput(renderPassInfo, tv->m_textureImageView, texViewVk->GetBaseImage()->GetDefaultLayout());
+	if (capture)
+		EndHdrCapture();
 
 	// restore viewport
 	vkCmdSetViewport(m_state.currentCommandBuffer, 0, 1, &m_state.currentViewport);
@@ -3472,9 +3606,9 @@ void VulkanRenderer::CreateDescriptorPool()
 		UnrecoverableError("Failed to create descriptor pool!");
 }
 
-VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkImageView view, VkImageLayout layout, VkSampler sampler)
+VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkImageView view, VkImageLayout layout, VkSampler sampler, VkImageView guide, VkImageView clean)
 {
-	const auto key = std::make_tuple(view, layout, sampler);
+	const auto key = std::make_tuple(view, layout, sampler, guide, clean);
 	const auto it = m_backbufferBlitDescriptorSetCache.find(key);
 	if (it != m_backbufferBlitDescriptorSetCache.cend())
 		return it->second;
@@ -3495,7 +3629,7 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkImageView v
 	imageInfo.imageView = view;
 	imageInfo.sampler = sampler;
 
-	VkWriteDescriptorSet descriptorWrites[2]{};
+	VkWriteDescriptorSet descriptorWrites[5]{};
 
 	VkWriteDescriptorSet& samplerWrite = descriptorWrites[0];
 	samplerWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -3519,8 +3653,18 @@ VkDescriptorSet VulkanRenderer::backbufferBlit_createDescriptorSet(VkImageView v
 	uniformBufferInfo.range = sizeof(RendererOutputShader::OutputUniformVariables);
 	uniformBufferWrite.pBufferInfo = &uniformBufferInfo;
 
-
-	vkUpdateDescriptorSets(m_logicalDevice, std::size(descriptorWrites), descriptorWrites, 0, nullptr);
+	VkDescriptorBufferInfo captureInfo{m_hdrCapture.storage, 0, sizeof(HdrOutput::Samples)};
+	// Bind the source as a valid fallback for shaders with recovery disabled.
+	VkDescriptorImageInfo guideInfo = guide ? VkDescriptorImageInfo{sampler, guide, VK_IMAGE_LAYOUT_GENERAL} : imageInfo;
+	VkDescriptorImageInfo cleanInfo = clean ? VkDescriptorImageInfo{sampler, clean, VK_IMAGE_LAYOUT_GENERAL} : imageInfo;
+	descriptorWrites[2] = descriptorWrites[3] = samplerWrite;
+	descriptorWrites[2].dstBinding = 3;
+	descriptorWrites[2].pImageInfo = &guideInfo;
+	descriptorWrites[3].dstBinding = 4;
+	descriptorWrites[3].pImageInfo = &cleanInfo;
+	descriptorWrites[4] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, result, 2, 0, 1,
+	                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &captureInfo, nullptr};
+	vkUpdateDescriptorSets(m_logicalDevice, m_hdrCapture.mapped ? 5 : 4, descriptorWrites, 0, nullptr);
 	performanceMonitor.vk.numDescriptorSamplerTextures.increment();
 
 	m_backbufferBlitDescriptorSetCache[key] = result;
