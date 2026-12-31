@@ -49,7 +49,7 @@ The RTX panel saves `rtx-options.txt` in the Cemu user data directory. Create an
 
 ## Lab tools
 
-[Rendering research](tools/lab/INVESTIGACION.md) and [frame generation measurements](tools/lab/FRAME_GENERATION.md) document the original experiments in Spanish. The diagnostic scripts operate on local captures. No captures are shipped. Developers with an existing portable Lab setup can pass the game path to `tools/launch.ps1 -GamePath PATH`. The optional `tools/Actualizar-Jugar.ps1 -Destination PATH -WhatIf` previews changes to an existing Jugar installation.
+[Rendering research](tools/lab/INVESTIGACION.md) and [frame generation measurements](tools/lab/FRAME_GENERATION.md) document the original experiments in Spanish. The diagnostic scripts operate on local captures. No captures are shipped. Developers with an existing portable Lab setup can pass the game path to `tools/launch.ps1 -GamePath PATH`. The optional `tools/Actualizar-Jugar.ps1 -Destination PATH -WhatIf` previews changes to an existing Jugar installation. Both Jugar updaters preserve saves and settings and remove the obsolete BotwRTXLab rules file if present. They keep no local backups. To restore the emulator, build [main on GitHub](https://github.com/KukoCL/cemu-rtx/tree/main) and install that build.
 
 ## Project and licenses
 

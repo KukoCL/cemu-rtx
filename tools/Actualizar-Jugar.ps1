@@ -3,8 +3,7 @@ param([Parameter(Mandatory)][string]$Destination)
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $PSScriptRoot '..\bin'
 $jugar = (Resolve-Path -LiteralPath $Destination).Path
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$backup = Join-Path $PSScriptRoot "..\out\Respaldos-Jugar\$stamp"
+$stamp = [guid]::NewGuid().ToString('N')
 
 function Assert-CemuClosed {
     if (Get-Process -Name Cemu,Cemu_release -ErrorAction SilentlyContinue) {
@@ -59,7 +58,7 @@ $changes = foreach ($name in $files) {
         if ($old -eq $hash) { continue }
     }
     Write-Host "Cambio: $name"
-    [pscustomobject]@{Source=$src; Target=$dst; Saved=(Join-Path $backup $name)
+    [pscustomobject]@{Source=$src; Target=$dst;
         Temp="$dst.$stamp.tmp"; Hash=$hash; Old=$old}
 }
 $legacyPack = 'portable\graphicPacks\BotwRTXLab\rules.txt'
@@ -74,18 +73,15 @@ if ($removePack) {
         if ($dir.FullName -eq $jugar) { break }
         $dir = $dir.Parent
     }
+    $legacyHash = Get-Digest $legacyPath
+    Write-Host "Retirar: $legacyPack"
 }
 if (!$changes -and !$removePack) { Write-Host 'Jugar ya esta al dia.'; return }
-if (!$PSCmdlet.ShouldProcess($jugar,'Actualizar desde Lab con respaldo')) { return }
+if (!$PSCmdlet.ShouldProcess($jugar,'Actualizar desde Lab sin respaldo local')) { return }
 
-$done = [Collections.Stack]::new()
+# Solo se preparan los archivos entrantes. La referencia de recuperacion es main en GitHub.
 try {
     foreach ($file in $changes) {
-        if ($file.Old) {
-            New-Item -ItemType Directory -Force -Path (Split-Path $file.Saved) | Out-Null
-            [IO.File]::Copy($file.Target,$file.Saved)
-            if ((Get-Digest $file.Saved) -ne $file.Old) { throw 'Fallo al verificar el respaldo.' }
-        }
         [IO.File]::Copy($file.Source,$file.Temp)
         if ((Get-Digest $file.Temp) -ne $file.Hash) { throw 'La compilacion ha cambiado durante la copia.' }
     }
@@ -97,21 +93,14 @@ try {
         } else {
             [IO.File]::Move($file.Temp,$file.Target)
         }
-        $done.Push($file)
         if ((Get-Digest $file.Target) -ne $file.Hash) { throw "Fallo de verificacion: $($file.Target)" }
     }
     if ($removePack) {
-        $savedPack = Join-Path $backup $legacyPack
-        New-Item -ItemType Directory -Force -Path (Split-Path $savedPack) | Out-Null
-        [IO.File]::Copy($legacyPath,$savedPack)
-        if ((Get-Digest $savedPack) -ne (Get-Digest $legacyPath)) { throw 'Fallo al verificar el respaldo.' }
+        if ((Get-Digest $legacyPath) -ne $legacyHash) { throw 'El paquete antiguo ha cambiado durante la copia.' }
         [IO.File]::Delete($legacyPath)
     }
 } catch {
-    foreach ($file in $done) {
-        if ($file.Old) { [IO.File]::Copy($file.Saved,$file.Target,$true) }
-        elseif ((Get-Digest $file.Target) -eq $file.Hash) { [IO.File]::Delete($file.Target) }
-    }
+    Write-Warning 'La actualizacion puede estar incompleta. Corrige el error y vuelve a ejecutarla antes de abrir Jugar.'
     throw
 } finally {
     foreach ($file in $changes) {
@@ -119,6 +108,3 @@ try {
     }
 }
 Write-Host 'Jugar actualizado y verificado. Puedes usar tus lanzadores habituales.'
-if (Test-Path -LiteralPath $backup) { Write-Host "Respaldo: $backup" }
-
-
