@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW：恢复高光细节（实验性）",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "未找到 Breath of the Wild。请从文件菜单打开 U-King.rpx。",
   "DLSS options…": "DLSS 选项…",
   "Play Breath of the Wild": "游玩 Breath of the Wild",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "预览已保存的设置 (A/B)",
   "Show signal luminance map and histogram": "显示信号亮度图和直方图",
   "Pixels at peak: %s%%": "达到峰值的像素：%s%%",
-  "Could not save HDR settings.": "无法保存 HDR 设置。"
+  "Could not save HDR settings.": "无法保存 HDR 设置。",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "关于 Cemu RTX(&A)",
+  "About Cemu RTX": "关于 Cemu RTX",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\n版本 {0}\n编译于 {1}\n原始作者： {2}",
+  "Projected shadows…": "投射阴影…",
+  "Projected shadows": "投射阴影",
+  "Off": "关闭",
+  "Could not save shadow settings.": "无法保存阴影设置。",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\n提高阴影贴图分辨率以减少边缘锯齿。\n分辨率越高，占用的显存越多。\n\n此选项会覆盖图形包中的阴影设置。"
 }

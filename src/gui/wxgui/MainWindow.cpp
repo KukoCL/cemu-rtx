@@ -31,6 +31,8 @@
 #include "config/LaunchSettings.h"
 #include "config/ActiveSettings.h"
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+#include "config/BotwShadows.h"
+#include <wx/choicdlg.h>
 #include "BotwRtxDialog.h"
 #include "HdrSettingsDialog.h"
 #endif
@@ -99,6 +101,7 @@ enum
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 	MAINFRAME_MENU_ID_OPTIONS_HDR = 20216,
 	MAINFRAME_MENU_ID_RTX_OPTIONS,
+	MAINFRAME_MENU_ID_RTX_SHADOWS,
 	MAINFRAME_MENU_ID_RTX_PLAY,
 #endif
 	// options -> account
@@ -966,6 +969,25 @@ void MainWindow::OnOptionsInput(wxCommandEvent& event)
 {
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 	const int id = event.GetId();
+	if (id == MAINFRAME_MENU_ID_RTX_SHADOWS)
+	{
+		wxArrayString modes;
+		modes.Add(_("Off"));
+		modes.Add(_(L"2×"));
+		modes.Add(_(L"3×"));
+		wxSingleChoiceDialog dialog(this, _("Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs."),
+			_("Projected shadows"), modes);
+		dialog.SetSelection(BotwShadows::Read());
+		if (dialog.ShowModal() == wxID_OK)
+		{
+			std::ofstream file(BotwShadows::Path());
+			file << dialog.GetSelection();
+			file.close();
+			if (!file)
+				wxMessageBox(_("Could not save shadow settings."), _("Projected shadows"), wxOK | wxICON_ERROR, this);
+		}
+		return;
+	}
 	if (id == MAINFRAME_MENU_ID_OPTIONS_HDR)
 	{
 		HdrSettingsDialog(this, m_game_launched).ShowModal();
@@ -2114,7 +2136,7 @@ class CemuAboutDialog : public wxDialog
 {
 public:
 	CemuAboutDialog(wxWindow* parent = NULL)
-		: wxDialog(NULL, wxID_ANY, _("About Cemu"), wxDefaultPosition, wxSize(500, 700))
+		: wxDialog(NULL, wxID_ANY, _("About Cemu RTX"), wxDefaultPosition, wxSize(500, 700))
 	{
 		Create(parent);
 	}
@@ -2146,7 +2168,7 @@ public:
 
 	void AddHeaderInfo(wxWindow* parent, wxSizer* sizer)
 	{
-		auto versionString = formatWxString(_("Cemu\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}"), BUILD_VERSION_STRING, BUILD_DATE, "Exzap, Petergov");
+		auto versionString = formatWxString(_("Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}"), BUILD_VERSION_STRING, BUILD_DATE, "Exzap, Petergov");
 
 		sizer->Add(new wxStaticText(parent, wxID_ANY, versionString), wxSizerFlags().Border(wxALL, 3).Border(wxTOP, 10));
 		sizer->Add(new wxHyperlinkCtrl(parent, wxID_ANY, "https://github.com/KukoCL/cemu-rtx", "https://github.com/KukoCL/cemu-rtx", wxDefaultPosition, wxDefaultSize, (wxHL_CONTEXTMENU|wxNO_BORDER|wxHL_ALIGN_LEFT)), wxSizerFlags().Expand().Border(wxTOP | wxBOTTOM, 3));
@@ -2494,6 +2516,7 @@ void MainWindow::RecreateMenu()
 
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 	auto* rtxMenu = new wxMenu();
+	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_SHADOWS, _(L"Projected shadows…"))->Enable(!m_game_launched);
 	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_OPTIONS, _(L"DLSS options…"))->Enable(!m_game_launched);
 	rtxMenu->AppendSeparator();
 	if (!m_game_launched)
@@ -2638,7 +2661,7 @@ void MainWindow::RecreateMenu()
 	if (!CemuUpdateWindow::IsUpdateSupported())
 		m_check_update_menu->Enable(false);
 	helpMenu->AppendSeparator();
-	helpMenu->Append(MAINFRAME_MENU_ID_HELP_ABOUT, _("&About Cemu"));
+	helpMenu->Append(MAINFRAME_MENU_ID_HELP_ABOUT, _("&About Cemu RTX"));
 
 	m_menuBar->Append(helpMenu, _("&Help"));
 

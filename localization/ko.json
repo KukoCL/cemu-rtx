@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW: 밝은 영역의 디테일 복원 (실험적)",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "Breath of the Wild를 찾을 수 없습니다. 파일 메뉴에서 U-King.rpx를 여세요.",
   "DLSS options…": "DLSS 옵션…",
   "Play Breath of the Wild": "Breath of the Wild 플레이",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "저장된 설정 미리 보기 (A/B)",
   "Show signal luminance map and histogram": "신호 휘도 맵 및 히스토그램 표시",
   "Pixels at peak: %s%%": "최대 휘도 픽셀: %s%%",
-  "Could not save HDR settings.": "HDR 설정을 저장할 수 없습니다."
+  "Could not save HDR settings.": "HDR 설정을 저장할 수 없습니다.",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "Cemu RTX 정보(&A)",
+  "About Cemu RTX": "Cemu RTX 정보",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\n버전 {0}\n{1}에 컴파일됨\n원작자 : {2}",
+  "Projected shadows…": "투영 그림자…",
+  "Projected shadows": "투영 그림자",
+  "Off": "끄기",
+  "Could not save shadow settings.": "그림자 설정을 저장할 수 없습니다.",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\n그림자 맵 해상도를 높여 계단 현상을 줄입니다.\n해상도가 높을수록 GPU 메모리를 더 많이 사용합니다.\n\n그래픽 팩의 그림자 설정은 무시됩니다."
 }

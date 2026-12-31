@@ -8,11 +8,12 @@ namespace HdrOutput
 {
 	struct Calibration
 	{
-		int paper = 160;
-		int peak = 600;
+		int paper = 203;
+		int peak = 1000;
 		int midtonesEV100 = 0;
 		int contrast = 100;
 		int vibrance = 100;
+		bool botwHighlights = true;
 	};
 
 	// The dialog owns the preview. Never serialize unsaved edits or A/B state.
@@ -27,8 +28,9 @@ namespace HdrOutput
 	{
 		uint32_t counts[64][65]; // 64 linear bins and an independent peak count
 		float nits[180][320];
+		uint32_t recoveredPixels[64], maxDelta;
 	};
-	static_assert(sizeof(Samples) == (64 * 65 + 180 * 320) * 4);
+	static_assert(sizeof(Samples) == (64 * 65 + 180 * 320 + 65) * 4);
 
 	struct Frame
 	{

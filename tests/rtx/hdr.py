@@ -19,6 +19,18 @@ using std::max;
 TEST = r"""
 int main()
 {
+    for (float weight : {0.f, .2f, .5f, 1.f})
+    for (float high : {.65f, .9f, 1.f}) {
+        float prior = 220.f;
+        for (float energy : {0.f, 1.f, 2.f, 6.9375f, 47.f, 184.f, 65504.f}) {
+            // Match the shader's smoothstep(1, 3, energy) gate.
+            float t = std::clamp((energy - 1.f) / 2.f, 0.f, 1.f);
+            float gain = botwGain(220.f, high, energy, 203.f, 1000.f, weight * t*t*(3-2*t));
+            assert(gain >= prior && gain * high <= 1000.001f);
+            if (!weight || energy <= 1) assert(gain == 220.f);
+            prior = gain;
+        }
+    }
     constexpr float inputs[] = {0, .02f, .18f, .50f, .75f, .90f, 1};
     constexpr float reference[] = {0, 3.20f, 29.26f, 107.50f, 259.22f, 432.68f, 600};
     for (unsigned i = 0; i < std::size(inputs); ++i) {
@@ -27,7 +39,7 @@ int main()
     }
 
     for (float paper : {80.f, 160.f, 203.f, 500.f})
-    for (float peak : {200.f, 500.f, 600.f, 4000.f}) {
+    for (float peak : {200.f, 500.f, 600.f, 1000.f, 4000.f}) {
         if (paper > peak) continue;
         for (int step = -100; step <= 100; ++step) {
             float ev = step / 100.f;
@@ -70,7 +82,7 @@ def main():
     end = source.index("\n}", start) + 2
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
-        (folder / "curve.cpp").write_text(HEADER + source[start:end] + TEST, encoding="utf-8")
+        (folder / "curve.cpp").write_text(HEADER + source[source.index("float botwGain("):source.index("float recoverHighlights(")] + source[start:end] + TEST, encoding="utf-8")
         if os.name == "nt":
             command = ["cl", "/nologo", "/std:c++20", "/EHsc", "/O2", "curve.cpp"]
         else:

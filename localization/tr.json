@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW: Parlak alanlardaki ayrıntıları geri getir (deneysel)",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "Breath of the Wild bulunamadı. Dosya menüsünden U-King.rpx dosyasını açın.",
   "DLSS options…": "DLSS seçenekleri…",
   "Play Breath of the Wild": "Breath of the Wild oyna",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "Kayıtlı ayarları önizle (A/B)",
   "Show signal luminance map and histogram": "Sinyalin parlaklık haritasını ve histogramını göster",
   "Pixels at peak: %s%%": "Tepe değerindeki pikseller: %%%s",
-  "Could not save HDR settings.": "HDR ayarları kaydedilemedi."
+  "Could not save HDR settings.": "HDR ayarları kaydedilemedi.",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "&Cemu RTX hakkında",
+  "About Cemu RTX": "Cemu RTX hakkında",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\nSürüm {0}\nDerleme tarihi: {1}\nİlk geliştiriciler: {2}",
+  "Projected shadows…": "Yansıtılan gölgeler…",
+  "Projected shadows": "Yansıtılan gölgeler",
+  "Off": "Kapalı",
+  "Could not save shadow settings.": "Gölge ayarları kaydedilemedi.",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nTırtıklı kenarları azaltmak için gölge haritası çözünürlüğünü artırın.\nYüksek çözünürlük daha fazla ekran kartı belleği kullanır.\n\nGrafik paketlerindeki gölge ayarları yok sayılır."
 }

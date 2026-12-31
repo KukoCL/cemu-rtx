@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW: שחזור פרטים באזורים בהירים (ניסיוני)",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "לא נמצא Breath of the Wild. יש לפתוח את U-King.rpx מתפריט קובץ.",
   "DLSS options…": "אפשרויות DLSS…",
   "Play Breath of the Wild": "הפעלת Breath of the Wild",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "תצוגה מקדימה של ההגדרות השמורות (A/B)",
   "Show signal luminance map and histogram": "הצגת מפת בהיקות והיסטוגרמה של האות",
   "Pixels at peak: %s%%": "פיקסלים בשיא: %s%%",
-  "Could not save HDR settings.": "לא ניתן לשמור את הגדרות HDR."
+  "Could not save HDR settings.": "לא ניתן לשמור את הגדרות HDR.",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "&אודות Cemu RTX",
+  "About Cemu RTX": "אודות Cemu RTX",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\nגרסה {0}\nתאריך הידור: {1}\nיוצרים מקוריים: {2}",
+  "Projected shadows…": "צללים מוטלים…",
+  "Projected shadows": "צללים מוטלים",
+  "Off": "כבוי",
+  "Could not save shadow settings.": "שמירת הגדרות הצללים נכשלה.",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nהגדלת הרזולוציה של מפות הצל מפחיתה קצוות משוננים.\nרזולוציה גבוהה יותר צורכת יותר זיכרון גרפי.\n\nהגדרה זו עוקפת את הגדרות הצללים בחבילות הגרפיקה."
 }

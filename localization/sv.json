@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW: Återställ detaljer i högdagrar (experimentellt)",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "Breath of the Wild hittades inte. Öppna U-King.rpx från Arkiv-menyn.",
   "DLSS options…": "DLSS-alternativ…",
   "Play Breath of the Wild": "Spela Breath of the Wild",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "Förhandsvisa sparade inställningar (A/B)",
   "Show signal luminance map and histogram": "Visa luminanskarta och histogram för signalen",
   "Pixels at peak: %s%%": "Pixlar på maxnivå: %s %%",
-  "Could not save HDR settings.": "Kunde inte spara HDR-inställningarna."
+  "Could not save HDR settings.": "Kunde inte spara HDR-inställningarna.",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "&Om Cemu RTX",
+  "About Cemu RTX": "Om Cemu RTX",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\nVersion {0}\nKompilerades den {1}\nUrsprungliga upphovsmän: {2}",
+  "Projected shadows…": "Kastade skuggor…",
+  "Projected shadows": "Kastade skuggor",
+  "Off": "Av",
+  "Could not save shadow settings.": "Kunde inte spara skugginställningarna.",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nHöj skuggkartornas upplösning för att minska taggiga kanter.\nHögre upplösning kräver mer grafikminne.\n\nDetta åsidosätter skugginställningarna i grafikpaketen."
 }

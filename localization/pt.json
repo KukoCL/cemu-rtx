@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW: Recuperar detalhes nas altas luzes (experimental)",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "Breath of the Wild não foi encontrado. Abra U-King.rpx no menu Ficheiro.",
   "DLSS options…": "Opções de DLSS…",
   "Play Breath of the Wild": "Jogar Breath of the Wild",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "Visualizar configurações salvas (A/B)",
   "Show signal luminance map and histogram": "Mostrar mapa de luminância e histograma do sinal",
   "Pixels at peak: %s%%": "Pixels no pico: %s%%",
-  "Could not save HDR settings.": "Não foi possível salvar as configurações de HDR."
+  "Could not save HDR settings.": "Não foi possível salvar as configurações de HDR.",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "&Sobre o Cemu RTX",
+  "About Cemu RTX": "Sobre o Cemu RTX",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\nVersão {0}\nCompilado em {1}\nAutores originais: {2}",
+  "Projected shadows…": "Sombras projetadas…",
+  "Projected shadows": "Sombras projetadas",
+  "Off": "Desativado",
+  "Could not save shadow settings.": "Não foi possível salvar as configurações de sombras.",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nAumente a resolução dos mapas de sombras para reduzir o serrilhado.\nResoluções maiores usam mais memória de vídeo.\n\nEsta opção substitui os ajustes de sombras dos pacotes gráficos."
 }

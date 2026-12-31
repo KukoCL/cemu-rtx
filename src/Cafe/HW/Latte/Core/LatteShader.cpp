@@ -12,6 +12,7 @@
 #include "Cafe/GraphicPack/GraphicPack2.h"
 #include "HW/Latte/Core/Latte.h"
 #include "HW/Latte/Renderer/Renderer.h"
+#include "config/BotwShadows.h"
 #include "config/ActiveSettings.h"
 #include "Cafe/GameProfile/GameProfile.h"
 #include "util/containers/flat_hash_map.hpp"
@@ -350,12 +351,45 @@ void LatteShader_CreateRendererShader(LatteDecompilerShader* shader, bool compil
 	std::string shaderSrc;
 
 	const std::string* customShaderSrc = GraphicPack2::FindCustomShaderSource(shader->baseHash, shader->auxHash, gpShaderType, g_renderer->GetType() == RendererAPI::Vulkan, g_renderer->GetType() == RendererAPI::Metal);
-	if (customShaderSrc)
+	const bool lighting = gpShaderType == GraphicPack2::GP_SHADER_TYPE::PIXEL &&
+		BotwShadows::IsLightingPass(shader->baseHash, shader->auxHash);
+	const bool blur = gpShaderType == GraphicPack2::GP_SHADER_TYPE::VERTEX &&
+		BotwShadows::IsBlurPass(shader->baseHash, shader->auxHash);
+	if (BotwShadows::mode && (lighting || blur) && !customShaderSrc)
 	{
+		// Keep the original PCF kernel in texels. Only xy encode texel size.
+		// The other components control depth bias and must remain unchanged.
+		std::string native(shader->strBuf_shaderSource->c_str());
+		const auto scaleStep = [&](std::string_view step) {
+			const auto scaled = fmt::format("({} / {}.0)", step, BotwShadows::Scale());
+			size_t pos = 0;
+			unsigned count = 0;
+			while ((pos = native.find(step, pos)) != std::string::npos)
+			{
+				native.replace(pos, step.size(), scaled);
+				pos += scaled.size();
+				++count;
+			}
+			return count;
+		};
+		const bool matched = lighting ?
+			(scaleStep("uf_blockPS6[53].x") == 3 && scaleStep("uf_blockPS6[53].y") == 3) :
+			(scaleStep("intBitsToFloat(0x3fae8a72)") == 1);
+		if (matched)
+		{
+			shaderSrc.swap(native);
+			shader->isCustomShader = true; // bypass the stock SPIR-V cache
+		}
+		cemuLog_log(LogType::Force, "BOTW shadow {}x: {:016x}, adjusted offsets {}", BotwShadows::Scale(), shader->baseHash, matched);
+	}
+	else if (customShaderSrc)
+	{
+		if (BotwShadows::mode && (lighting || blur))
+			cemuLog_log(LogType::Force, "BOTW shadow offsets skipped: unknown replacement {:016x}", shader->baseHash);
 		shaderSrc.assign(*customShaderSrc);
 		shader->isCustomShader = true;
 	}
-	else
+	if (shaderSrc.empty())
 		shaderSrc.assign(shader->strBuf_shaderSource->c_str());
 
 	if (shaderType == RendererShader::ShaderType::kVertex &&

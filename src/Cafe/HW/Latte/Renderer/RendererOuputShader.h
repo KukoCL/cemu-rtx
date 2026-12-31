@@ -22,11 +22,13 @@ public:
 		float hdrVibrance;
 		float hdrMidtonesEV;
 		Vector2f hdrCaptureOrigin;
+		uint32 botwHighlights{};
+		uint32 padding[3]{};
 	};
 	static_assert(offsetof(OutputUniformVariables, hdrPaper) == 36);
 	static_assert(offsetof(OutputUniformVariables, hdrMidtonesEV) == 52);
 	static_assert(offsetof(OutputUniformVariables, hdrCaptureOrigin) == 56);
-	static_assert(sizeof(OutputUniformVariables) == 64);
+	static_assert(sizeof(OutputUniformVariables) == 80);
 	enum Shader
 	{
 		kCopy,

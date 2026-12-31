@@ -1,5 +1,6 @@
 #include "Cafe/GraphicPack/GraphicPack2.h"
 #include "Cafe/Filesystem/fsc.h"
+#include "config/BotwShadows.h"
 #include "config/CemuConfig.h"
 #include "config/ActiveSettings.h"
 #include "openssl/sha.h"
@@ -194,6 +195,7 @@ bool GraphicPack2::DeactivateGraphicPack(const std::shared_ptr<GraphicPack2>& gr
 void GraphicPack2::ActivateForCurrentTitle()
 {
 	uint64 titleId = CafeSystem::GetForegroundTitleId();
+	BotwShadows::mode = BotwRtxMode::IsBotw(titleId) && g_renderer->GetType() == RendererAPI::Vulkan ? BotwShadows::Read() : 0;
 	// activate graphic packs
 	for (const auto& gp : GraphicPack2::GetGraphicPacks())
 	{
@@ -835,6 +837,11 @@ bool GraphicPack2::IsPresetVisible(const PresetPtr& preset) const
 
 std::optional<GraphicPack2::PresetVar> GraphicPack2::GetPresetVariable(const std::vector<PresetPtr>& presets, std::string_view var_name) const
 {
+	if (BotwShadows::mode && m_virtualPath == BotwShadows::Graphics &&
+		(var_name == "$shadowRes" || var_name == "$shadowNearbyStart" || var_name == "$shadowNearbyEnd" ||
+		 var_name == "$shadowFarStart" || var_name == "$shadowFarEnd"))
+		return PresetVar{kDouble, 1.0};
+
 	// no priority and visibility filter
 	if(m_version < 5)
 	{
@@ -969,6 +976,9 @@ bool GraphicPack2::Activate()
 	if (m_activated)
 		return true;
 
+	if (BotwShadows::mode && boost::icontains(m_virtualPath.substr(m_virtualPath.rfind('/') + 1), "shadow"))
+		return false;
+
 	// check if gp should be loaded
 	if (m_renderer_api.has_value() && m_renderer_api.value() != g_renderer->GetType())
 		return false;
@@ -994,12 +1004,14 @@ bool GraphicPack2::Activate()
 	{
 		ExpressionParser parser;
 		AddConstantsForCurrentPreset(parser);
+		if (BotwShadows::mode && m_virtualPath == BotwShadows::Graphics)
+			parser.AddConstant("$shadowRes", 1.0);
 
 		bool snapExtents = false;
 #if BOOST_OS_WINDOWS
-		extern bool BotwGetSRSize(unsigned&, unsigned&);
+		extern bool BotwGetRenderSize(unsigned&, unsigned&);
 		unsigned srWidth, srHeight;
-		snapExtents = m_virtualPath == "The Legend of Zelda: Breath of the Wild/Graphics" && BotwGetSRSize(srWidth, srHeight);
+		snapExtents = m_virtualPath == "The Legend of Zelda: Breath of the Wild/Graphics" && BotwGetRenderSize(srWidth, srHeight);
 #endif
 		// Balanced: (828 / 720) * 720 evaluates just below 828 in double.
 		// Preserve intentional down-rounding for genuine fractional sizes.
@@ -1149,6 +1161,12 @@ const std::string* GraphicPack2::FindCustomShaderSource(uint64 shaderBaseHash, u
 {
 	for (const auto& gp : GraphicPack2::GetActiveGraphicPacks())
 	{
+		// Graphics also replaces both blur passes to compensate for shadow scaling.
+		if (BotwShadows::mode && gp->m_virtualPath == BotwShadows::Graphics &&
+			((type == GP_SHADER_TYPE::PIXEL && BotwShadows::IsLightingPass(shaderBaseHash, shaderAuxHash)) ||
+			 (type == GP_SHADER_TYPE::VERTEX && BotwShadows::IsBlurPass(shaderBaseHash, shaderAuxHash))))
+			continue;
+
 		const auto it = std::find_if(gp->m_custom_shaders.begin(), gp->m_custom_shaders.end(),
 			[shaderBaseHash, shaderAuxHash, type](const auto& s) { return s.shader_base_hash == shaderBaseHash && s.shader_aux_hash == shaderAuxHash && s.type == type; });
 
@@ -1267,13 +1285,13 @@ std::vector<GraphicPack2::PresetPtr> GraphicPack2::GetActivePresets() const
 	result.reserve(m_presets.size());
 	std::copy_if(m_presets.cbegin(), m_presets.cend(), std::back_inserter(result), [](const PresetPtr& p) { return p->active; });
 #if BOOST_OS_WINDOWS
-	// Apply SR dimensions consistently to texture rules, shader constants and patches.
-	// Clone the preset so the saved UI selection remains the output resolution.
-	extern bool BotwGetSRSize(unsigned&, unsigned&);
+	// Apply DLAA/SR dimensions consistently to texture rules, shader constants and patches.
+	// Clone the preset to keep the saved UI selection intact when RTX is off.
+	extern bool BotwGetRenderSize(unsigned&, unsigned&);
 	unsigned srWidth, srHeight;
-	if (m_virtualPath == "The Legend of Zelda: Breath of the Wild/Graphics" && BotwGetSRSize(srWidth, srHeight))
+	if (m_virtualPath == "The Legend of Zelda: Breath of the Wild/Graphics" && BotwGetRenderSize(srWidth, srHeight))
 		for (auto& preset : result)
-			if (preset->category == "Resolution" && preset->name == "5120x1440")
+			if (preset->category == "Resolution" && preset->variables.contains("$width") && preset->variables.contains("$height"))
 			{
 				preset = std::make_shared<Preset>(*preset);
 				preset->variables.at("$width").second = srWidth;

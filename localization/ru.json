@@ -1,4 +1,5 @@
 {
+  "BOTW: Recover highlight detail (experimental)": "BOTW: Восстановить детали в светах (экспериментально)",
   "Breath of the Wild was not found. Open U-King.rpx from the File menu.": "Не удалось найти Breath of the Wild. Откройте U-King.rpx через меню «Файл».",
   "DLSS options…": "Параметры DLSS…",
   "Play Breath of the Wild": "Играть в Breath of the Wild",
@@ -72,5 +73,16 @@
   "Preview saved settings (A/B)": "Показать сохранённые настройки (A/B)",
   "Show signal luminance map and histogram": "Показать карту яркости и гистограмму сигнала",
   "Pixels at peak: %s%%": "Пиксели на пике: %s %%",
-  "Could not save HDR settings.": "Не удалось сохранить настройки HDR."
+  "Could not save HDR settings.": "Не удалось сохранить настройки HDR.",
+  "HDR10+ Gaming (NVIDIA)": "HDR10+ Gaming (NVIDIA)",
+  "&About Cemu RTX": "&О программе Cemu RTX",
+  "About Cemu RTX": "О программе Cemu RTX",
+  "Cemu RTX\nVersion {0}\nCompiled on {1}\nOriginal authors: {2}": "Cemu RTX\nВерсия {0}\nСкомпилировано: {1}\nАвторы оригинала: {2}",
+  "Projected shadows…": "Отбрасываемые тени…",
+  "Projected shadows": "Отбрасываемые тени",
+  "Off": "Выкл.",
+  "Could not save shadow settings.": "Не удалось сохранить настройки теней.",
+  "2×": "2×",
+  "3×": "3×",
+  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nПовысьте разрешение карт теней, чтобы уменьшить зубчатость краёв.\nЧем выше разрешение, тем больше требуется видеопамяти.\n\nНастройки теней из графических пакетов игнорируются."
 }

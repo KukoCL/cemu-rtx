@@ -2,6 +2,7 @@
 
 #include "Cafe/HW/Latte/Renderer/HdrOutput.h"
 #include "config/CemuConfig.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/HdrGaming.h"
 #include <wx/dcbuffer.h>
 #include <wx/display.h>
 #include <wx/statline.h>
@@ -102,7 +103,8 @@ class HdrSettingsDialog final : public wxDialog
 		wxStaticText* value;
 	};
 	Row m_paper, m_peak, m_midtones, m_contrast, m_vibrance;
-	wxCheckBox *m_enabled, *m_compare, *m_diagnostics;
+	bool m_plusAvailable = false;
+	wxCheckBox *m_enabled, *m_botw, *m_plus, *m_compare, *m_diagnostics;
 	wxStaticText* m_status;
 	HdrSignalPanel* m_signal;
 	wxTimer m_timer{this};
@@ -114,13 +116,13 @@ class HdrSettingsDialog final : public wxDialog
 	Calibration Values() const
 	{
 		return {m_paper.slider->GetValue(), m_peak.slider->GetValue(), m_midtones.slider->GetValue(),
-		        m_contrast.slider->GetValue(), m_vibrance.slider->GetValue()};
+		        m_contrast.slider->GetValue(), m_vibrance.slider->GetValue(), m_botw->IsChecked()};
 	}
 
 	static Calibration Saved()
 	{
 		auto& c = GetConfig();
-		return {c.hdrPaper, c.hdrPeak, c.hdrMidtonesEV100, c.hdrContrast, c.hdrVibrance};
+		return {c.hdrPaper, c.hdrPeak, c.hdrMidtonesEV100, c.hdrContrast, c.hdrVibrance, c.hdrBotwHighlights};
 	}
 
 	static void Store(const Calibration& values, bool enabled)
@@ -132,6 +134,7 @@ class HdrSettingsDialog final : public wxDialog
 		c.hdrMidtonesEV100 = values.midtonesEV100;
 		c.hdrContrast = values.contrast;
 		c.hdrVibrance = values.vibrance;
+		c.hdrBotwHighlights = values.botwHighlights;
 	}
 
 	void SetValues(const Calibration& values)
@@ -141,6 +144,7 @@ class HdrSettingsDialog final : public wxDialog
 		m_midtones.slider->SetValue(values.midtonesEV100);
 		m_contrast.slider->SetValue(values.contrast);
 		m_vibrance.slider->SetValue(values.vibrance);
+		m_botw->SetValue(values.botwHighlights);
 	}
 
 	void RefreshPreview()
@@ -160,9 +164,11 @@ class HdrSettingsDialog final : public wxDialog
 		}
 		FindWindow(wxID_OK)->Enable(!m_comparing);
 		m_enabled->Enable(!m_comparing);
+		m_plus->Enable(m_plusAvailable && m_enabled->IsChecked() && !m_comparing);
 		const bool edit = (live || m_enabled->IsChecked()) && !m_comparing;
 		for (auto row : {m_paper, m_peak, m_midtones, m_contrast, m_vibrance})
 			row.slider->Enable(edit);
+		m_botw->Enable(edit);
 		FindWindow(wxID_RESET)->Enable(edit);
 		m_compare->Enable(live);
 		m_diagnostics->Enable(live && canCapture);
@@ -230,6 +236,14 @@ public:
 		m_enabled = new wxCheckBox(this, wxID_ANY, _("Enable HDR on next game launch"));
 		m_enabled->SetValue(GetConfig().hdrEnabled);
 		body->Add(m_enabled);
+		m_plus = new wxCheckBox(this, wxID_ANY, _("HDR10+ Gaming (NVIDIA)"));
+#ifdef _WIN32
+		m_plusAvailable = GetConfig().graphic_api.GetValue() == GraphicAPI::kVulkan && HdrGaming::available(static_cast<HWND>(parent->GetHandle()));
+		m_plus->SetValue(m_plusAvailable && GetConfig().hdr10PlusGaming);
+		body->Add(m_plus, 0, wxTOP, gap / 2);
+#else
+		m_plus->Hide();
+#endif
 		auto* hint = new wxStaticText(this, wxID_ANY, _("Use Vulkan and enable HDR in Windows. These settings apply to all games."));
 		hint->Wrap(FromDIP(480));
 		body->Add(hint, 0, wxTOP, gap / 2);
@@ -252,11 +266,13 @@ public:
 		m_midtones = row(_("Midtones"), -100, 100, wxString::Format(_("%s EV"), "+1.00"));
 		m_contrast = row(_("Contrast"), 50, 150, wxString::Format(_("%d%%"), 150));
 		m_vibrance = row(_("Vibrance"), 0, 200, wxString::Format(_("%d%%"), 200));
+		m_botw = new wxCheckBox(this, wxID_ANY, _("BOTW: Recover highlight detail (experimental)"));
 		SetValues(Saved());
 		body->Add(grid, 0, wxEXPAND);
 		auto* note = new wxStaticText(this, wxID_ANY, _("Midtones adjust 18% gray while keeping black and peak white fixed."));
 		note->Wrap(FromDIP(480));
 		body->Add(note, 0, wxTOP, gap / 2);
+		body->Add(m_botw, 0, wxTOP, gap);
 		auto* reset = new wxButton(this, wxID_RESET, _("Restore defaults"));
 		body->Add(reset, 0, wxTOP | wxALIGN_RIGHT, gap);
 		m_status = new wxStaticText(this, wxID_ANY, wxEmptyString);
@@ -299,11 +315,15 @@ public:
 				return;
 			auto before = Saved();
 			bool enabled = GetConfig().hdrEnabled;
+			bool oldPlus = GetConfig().hdr10PlusGaming;
+			if (m_plusAvailable)
+				GetConfig().hdr10PlusGaming = m_plus->IsChecked();
 			Store(Values(), m_enabled->IsChecked());
 			if (GetConfigHandle().Save())
 				EndModal(wxID_OK);
 			else
 			{
+				GetConfig().hdr10PlusGaming = oldPlus;
 				Store(before, enabled);
 				wxMessageBox(_("Could not save HDR settings."), _("HDR (Vulkan)"), wxOK | wxICON_ERROR, this);
 			}

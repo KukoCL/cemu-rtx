@@ -6,6 +6,7 @@
 #include "Cafe/HW/Latte/Core/LatteTiming.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
+#include "HdrGaming.h"
 
 SwapchainInfoVk::SwapchainInfoVk(bool mainWindow, Vector2i size) : mainWindow(mainWindow), m_desiredExtent(size)
 {
@@ -38,12 +39,28 @@ void SwapchainInfoVk::Create()
 		// DLSS-G programming guide section 11 requires RGB10 + BT.2100 PQ.
 		extern bool BotwFGRequested();
 		const bool fg = BotwFGRequested();
+		bool plus = false;
+#ifdef _WIN32
+		if (mainWindow && HdrGaming::requested)
+		{
+			const bool available = std::any_of(details.formats.begin(), details.formats.end(), [](const auto& fmt) {
+				return (fmt.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || fmt.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32)
+					&& fmt.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+			});
+			plus = available && HdrGaming::session.start(static_cast<HWND>(WindowSystem::GetWindowInfo().canvas_main.surface));
+			if (!plus)
+			{
+				HdrGaming::session.stop();
+				cemuLog_log(LogType::Force, "HDR10+ Gaming: unavailable (PQ supported: {}), using normal HDR path", available);
+			}
+		}
+#endif
 		for (const auto& fmt : details.formats)
 		{
 			const bool pq = (fmt.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || fmt.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32)
 				&& fmt.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
 			const bool linear = fmt.format == VK_FORMAT_R16G16B16A16_SFLOAT && fmt.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
-			if (fg ? pq : linear)
+			if ((fg || plus) ? pq : linear)
 			{
 				m_surfaceFormat = fmt;
 				break;

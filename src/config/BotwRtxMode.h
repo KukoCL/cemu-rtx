@@ -22,7 +22,7 @@ namespace BotwRtxMode
         return title == EuropeanTitle && version == 208;
     }
 
-    // Per installation. The Jugar updater deliberately never copies this flag.
+    // This flag is local to the current installation.
     inline bool Diagnostics()
     {
         static const bool enabled = [] {

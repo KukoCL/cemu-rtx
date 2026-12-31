@@ -474,6 +474,7 @@ uniform float hdrContrast;
 uniform float hdrVibrance;
 uniform float hdrMidtonesEV;
 uniform vec2 hdrCaptureOrigin;
+uniform bool botwHighlights;
 };
 
 float sRGBEncode(float linear)
@@ -493,11 +494,47 @@ vec3 sRGBEncode(vec3 linear)
 #ifdef VULKAN
 // 0 = SDR, 1 = scRGB, 2 = HDR10. Only the output format is fixed per pipeline.
 layout(constant_id = 0) const int hdrMode = 0;
+layout(binding = 3) uniform sampler2D botwScene;
+layout(binding = 4) uniform sampler2D botwClean;
+
+// Replace only the highlight gain. The game's mapped color carries its
+// palette, exposure, bloom and temporal reconstruction through this pass.
+float botwGain(float base, float highest, float energy, float paper, float peak, float weight)
+{
+	float excess = max(0.0f, energy - 1.0f);
+	float target = paper + (peak - paper) * excess / (excess + 8.0f);
+	float guided = target / max(highest, 0.001f);
+	return base + weight * max(0.0f, guided - base);
+}
+
+float recoverHighlights(vec3 linear, float base)
+{
+	// Use the same UV and sampler for both sides of the HUD comparison.
+	vec3 scene = textureLod(botwScene, passUV, 0.0).rgb;
+	vec3 clean = textureLod(botwClean, passUV, 0.0).rgb;
+	vec3 delta = abs(textureLod(textureSrc, passUV, 0.0).rgb - clean);
+	float coverage = 1.0 - smoothstep(0.0015, 0.012, max(delta.r, max(delta.g, delta.b)));
+	float highest = max(linear.r, max(linear.g, linear.b));
+	float energy = min(max(scene.r, max(scene.g, scene.b)), 65504.0);
+	// Require agreement with a bright reconstructed pixel. Reject isolated
+	// jitter samples in dark pixels and ordinary sunlit foliage.
+	float warm = smoothstep(1.25, 2.5, scene.r / max(0.001, max(scene.g, scene.b)));
+	float white = smoothstep(0.42, 0.75, min(scene.r, min(scene.g, scene.b)) / max(energy, 0.001));
+	float weight = coverage * smoothstep(0.65, 0.97, highest) * smoothstep(1.0, 3.0, energy)
+	             * max(warm, white);
+	// Near-white highlights already approach the display peak. Allocate
+	// their remaining headroom to the brightest part of the solar halo.
+	float recovered = botwGain(base, highest, energy, hdrPaper, hdrPeak, weight);
+	float headroom = max(0.0, hdrPeak / max(highest, 0.001) - recovered);
+	return recovered + weight * white * smoothstep(2.5, 4.5, energy) * headroom;
+}
 
 #ifdef HDR_CAPTURE
 layout(binding = 2, std430) buffer HdrSamples {
 	uint counts[64][65];
 	float nitsMap[180][320];
+	uint recoveredPixels[64];
+	uint maxDelta;
 };
 
 void recordSignal(float nits)
@@ -580,9 +617,20 @@ void main()
 			linear = clamp(linear + boost * (linear - y), 0.0, 1.0);
 		}
 		float gain = hdrGain(y, max(linear.r, max(linear.g, linear.b)), hdrPaper, hdrPeak, hdrMidtonesEV);
+		float originalGain = gain;
+		if (botwHighlights)
+			gain = recoverHighlights(linear, gain);
 #ifdef HDR_CAPTURE
 		if (hdrCaptureOrigin.x >= 0.0)
+		{
 			recordSignal(y * gain);
+			float deltaNits = (gain - originalGain) * y;
+			if (deltaNits >= 1.0)
+			{
+				atomicAdd(recoveredPixels[int(gl_FragCoord.x) & 63], 1u);
+				atomicMax(maxDelta, uint(deltaNits + 0.5));
+			}
+		}
 #endif
 		colorOut0 = vec4(hdrMode == 2 ? encodeHdr10(linear * gain) : linear * (gain / 80.0), 1.0);
 	}

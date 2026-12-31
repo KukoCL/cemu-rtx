@@ -442,9 +442,11 @@ struct CemuConfig
 	std::array<uint8, 16> legacy_graphic_device_uuid{}; // placeholder option for backwards compatibility with settings from 2.6 and before (renamed to "vkDevice")
 	std::array<uint8, 16> vk_graphic_device_uuid;
 	uint64 mtl_graphic_device_uuid{ 0 };
+	ConfigValue<bool> hdr10PlusGaming{ false };
+	ConfigValue<bool> hdrBotwHighlights{ true };
 	ConfigValue<bool> hdrEnabled{ false };
-	ConfigValue<int> hdrPaper{ 160 };
-	ConfigValue<int> hdrPeak{ 600 };
+	ConfigValue<int> hdrPaper{ 203 };
+	ConfigValue<int> hdrPeak{ 1000 };
 	ConfigValue<int> hdrMidtonesEV100{ 0 };
 	ConfigValue<int> hdrContrast{ 100 };
 	ConfigValue<int> hdrVibrance{ 100 };

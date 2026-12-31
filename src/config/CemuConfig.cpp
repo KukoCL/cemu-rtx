@@ -131,12 +131,14 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 		vk_graphic_device_uuid = legacy_graphic_device_uuid;
 	mtl_graphic_device_uuid = graphic.get("mtlDevice", 0);
 	vsync = graphic.get("VSync", 0);
+	hdr10PlusGaming = graphic.get("Hdr10PlusGaming", false);
+	hdrBotwHighlights = graphic.get("HdrBotwHighlights", true);
 	hdrEnabled = graphic.get("HdrEnabled", false);
 	hdrMidtonesEV100 = std::clamp(graphic.get("HdrMidtonesEV100", 0), -100, 100);
 	hdrContrast = std::clamp(graphic.get("HdrContrast", 100), 50, 150);
 	hdrVibrance = std::clamp(graphic.get("HdrVibrance", 100), 0, 200);
-	hdrPeak = std::clamp(graphic.get("HdrPeak", 600), 200, 4000);
-	hdrPaper = std::clamp(graphic.get("HdrPaper", 160), 80, std::min(500, int(hdrPeak)));
+	hdrPeak = std::clamp(graphic.get("HdrPeak", 1000), 200, 4000);
+	hdrPaper = std::clamp(graphic.get("HdrPaper", 203), 80, std::min(500, int(hdrPeak)));
 	overrideAppGammaPreference = graphic.get("OverrideAppGammaPreference", false);
 	overrideGammaValue = graphic.get("OverrideGammaValue", 2.2f);
 	if(overrideGammaValue < 0)
@@ -373,6 +375,8 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	graphic.set("vkDevice", vk_graphic_device_uuid);
 	graphic.set("mtlDevice", mtl_graphic_device_uuid);
 	graphic.set("VSync", vsync);
+	graphic.set("Hdr10PlusGaming", hdr10PlusGaming);
+	graphic.set("HdrBotwHighlights", hdrBotwHighlights);
 	graphic.set("HdrEnabled", hdrEnabled);
 	graphic.set("HdrPaper", hdrPaper);
 	graphic.set("HdrPeak", hdrPeak);
