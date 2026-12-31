@@ -32,6 +32,7 @@
 #include "config/ActiveSettings.h"
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 #include "BotwRtxDialog.h"
+#include "HdrSettingsDialog.h"
 #endif
 
 // External functionality headers
@@ -96,7 +97,8 @@ enum
 	MAINFRAME_MENU_ID_OPTIONS_HOTKEY,
 	MAINFRAME_MENU_ID_OPTIONS_MAC_SETTINGS,
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
-	MAINFRAME_MENU_ID_RTX_OPTIONS = 20217,
+	MAINFRAME_MENU_ID_OPTIONS_HDR = 20216,
+	MAINFRAME_MENU_ID_RTX_OPTIONS,
 	MAINFRAME_MENU_ID_RTX_PLAY,
 #endif
 	// options -> account
@@ -209,6 +211,7 @@ EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_INPUT, MainWindow::OnOptionsInput)
 EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_HOTKEY, MainWindow::OnOptionsInput)
 EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_MAC_SETTINGS, MainWindow::OnOptionsInput)
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+EVT_MENU(MAINFRAME_MENU_ID_OPTIONS_HDR, MainWindow::OnOptionsInput)
 EVT_MENU_RANGE(MAINFRAME_MENU_ID_RTX_OPTIONS, MAINFRAME_MENU_ID_RTX_PLAY, MainWindow::OnOptionsInput)
 #endif
 // tools menu
@@ -963,6 +966,11 @@ void MainWindow::OnOptionsInput(wxCommandEvent& event)
 {
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 	const int id = event.GetId();
+	if (id == MAINFRAME_MENU_ID_OPTIONS_HDR)
+	{
+		HdrSettingsDialog(this, m_game_launched).ShowModal();
+		return;
+	}
 	if (id == MAINFRAME_MENU_ID_RTX_OPTIONS || id == MAINFRAME_MENU_ID_RTX_PLAY)
 	{
 		if (m_game_launched)
@@ -2473,6 +2481,9 @@ void MainWindow::RecreateMenu()
 	optionsMenu->Append(MAINFRAME_MENU_ID_OPTIONS_MAC_SETTINGS, _("&Settings..." "\tCtrl-,"));
 	#endif
 	optionsMenu->Append(MAINFRAME_MENU_ID_OPTIONS_GENERAL2, _("&General settings"));
+#if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
+	optionsMenu->Append(MAINFRAME_MENU_ID_OPTIONS_HDR, _(L"HDR settings…"));
+#endif
 	optionsMenu->Append(MAINFRAME_MENU_ID_OPTIONS_INPUT, _("&Input settings"));
 	optionsMenu->Append(MAINFRAME_MENU_ID_OPTIONS_HOTKEY, _("&Hotkey settings"));
 

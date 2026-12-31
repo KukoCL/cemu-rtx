@@ -2,6 +2,7 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
 #include "config/ActiveSettings.h"
+#include "HdrOutput.h"
 
 const std::string RendererOutputShader::s_copy_shader_source =
 R"(
@@ -256,6 +257,8 @@ RendererOutputShader::RendererOutputShader(const std::string& vertex_source, con
 #endif
 	default:
 		finalFragmentSrc = PrependFragmentPreamble(fragment_source);
+		if (HdrOutput::canCapture.load())
+			finalFragmentSrc.insert(finalFragmentSrc.find('\n') + 1, "#define HDR_CAPTURE 1\n");
 		break;
 	}
 
@@ -287,10 +290,14 @@ RendererOutputShader::OutputUniformVariables RendererOutputShader::FillUniformBl
 	vars.applySRGBEncoding = padView ? LatteGPUState.drcBufferUsesSRGB : LatteGPUState.tvBufferUsesSRGB;
 	vars.targetGamma = padView ? ActiveSettings::GetDRCGamma() : ActiveSettings::GetTVGamma();
 	vars.displayGamma = GetConfig().userDisplayGamma;
-	vars.hdrPeak = float(GetConfig().hdrPeak.GetValue());
-	vars.hdrPaper = std::min(vars.hdrPeak, float(GetConfig().hdrPaper.GetValue()));
-	vars.hdrContrast = (GetConfig().hdrContrast.GetValue() - 100) / 100.0f;
-	vars.hdrVibrance = (GetConfig().hdrVibrance.GetValue() - 100) / 100.0f;
+	const auto preview = HdrOutput::preview.load();
+	const auto& config = GetConfig();
+	vars.hdrPeak = float(preview ? preview->peak : config.hdrPeak.GetValue());
+	vars.hdrPaper = std::min(vars.hdrPeak, float(preview ? preview->paper : config.hdrPaper.GetValue()));
+	vars.hdrContrast = ((preview ? preview->contrast : config.hdrContrast.GetValue()) - 100) / 100.0f;
+	vars.hdrVibrance = ((preview ? preview->vibrance : config.hdrVibrance.GetValue()) - 100) / 100.0f;
+	vars.hdrMidtonesEV = (preview ? preview->midtonesEV100 : config.hdrMidtonesEV100.GetValue()) / 100.0f;
+	vars.hdrCaptureOrigin = {-1.0f, -1.0f};
 
 	return vars;
 }
@@ -465,6 +472,8 @@ uniform float hdrPaper;
 uniform float hdrPeak;
 uniform float hdrContrast;
 uniform float hdrVibrance;
+uniform float hdrMidtonesEV;
+uniform vec2 hdrCaptureOrigin;
 };
 
 float sRGBEncode(float linear)
@@ -484,6 +493,44 @@ vec3 sRGBEncode(vec3 linear)
 #ifdef VULKAN
 // 0 = SDR, 1 = scRGB, 2 = HDR10. Only the output format is fixed per pipeline.
 layout(constant_id = 0) const int hdrMode = 0;
+
+#ifdef HDR_CAPTURE
+layout(binding = 2, std430) buffer HdrSamples {
+	uint counts[64][65];
+	float nitsMap[180][320];
+};
+
+void recordSignal(float nits)
+{
+	ivec2 pixel = ivec2(gl_FragCoord.xy - hdrCaptureOrigin);
+	int stripe = pixel.x & 63;
+	int binIndex = clamp(int(64.0 * nits / hdrPeak), 0, 63);
+	atomicAdd(counts[stripe][binIndex], 1u);
+	if (nits >= hdrPeak * 0.999999)
+		atomicAdd(counts[stripe][64], 1u);
+	ivec2 stepSize = max(ivec2(ceil(outputResolution / vec2(320, 180))), ivec2(1));
+	ivec2 cell = pixel / stepSize;
+	if (all(equal(pixel % stepSize, ivec2(0))) && all(lessThan(cell, ivec2(320, 180))))
+		nitsMap[cell.y][cell.x] = nits;
+}
+#endif
+
+// Kept scalar so tests/rtx/hdr.py can exercise this exact function on the CPU.
+float hdrGain(float y, float highestChannel, float paper, float peak, float ev)
+{
+	float gain = paper + (peak - paper) * y*y*y;
+	if (ev != 0.0f)
+	{
+		// 4ab/(a+b)^2 reaches one at Y=0.18 and zero at both ends.
+		// Scale nits, not individual channels, to preserve hue even at the peak.
+		float a = 0.82f * y;
+		float b = 0.18f * (1.0f - y);
+		float weight = 4.0f * a * b / ((a + b) * (a + b));
+		gain *= exp2(ev * weight);
+		gain = min(gain, peak / max(1e-6f, highestChannel));
+	}
+	return gain;
+}
 
 vec3 encodeHdr10(vec3 nits)
 {
@@ -532,7 +579,11 @@ void main()
 			boost = min(boost, (1.0 - hi) / max(hi - y, 1e-6));
 			linear = clamp(linear + boost * (linear - y), 0.0, 1.0);
 		}
-		float gain = hdrPaper + (hdrPeak - hdrPaper) * y*y*y;
+		float gain = hdrGain(y, max(linear.r, max(linear.g, linear.b)), hdrPaper, hdrPeak, hdrMidtonesEV);
+#ifdef HDR_CAPTURE
+		if (hdrCaptureOrigin.x >= 0.0)
+			recordSignal(y * gain);
+#endif
 		colorOut0 = vec4(hdrMode == 2 ? encodeHdr10(linear * gain) : linear * (gain / 80.0), 1.0);
 	}
 #endif

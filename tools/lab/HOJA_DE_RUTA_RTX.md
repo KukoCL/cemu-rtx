@@ -1,6 +1,6 @@
 # Cemu RTX · Hoja de ruta de calidad de imagen
 
-Propuestas para Windows x64 y Vulkan basadas en la revisión de `23ba240`. El HDR de salida se comparte entre juegos. El trabajo de DLAA, DLSS y Frame Generation (FG) se centra en Breath of the Wild. Las tareas están pendientes. La percepción de tonos medios oscuros es el punto de partida para una comparación, y los posibles artefactos temporales son hipótesis por verificar.
+Propuestas para Windows x64 y Vulkan basadas en la revisión de `23ba240`. El HDR de salida se comparte entre juegos. El trabajo de DLAA, DLSS y Frame Generation (FG) se centra en Breath of the Wild. El avance de T1 y del diagnóstico HDR de T2 se recoge debajo de esas tareas. La percepción de tonos medios oscuros es el punto de partida para una comparación, y los posibles artefactos temporales son hipótesis por verificar.
 
 ## Cómo empezar con Codex en el PC
 
@@ -20,8 +20,8 @@ Consultar la [guía de compilación](../../BUILD.md), la [investigación de rend
 
 ## T1 · Ajustar tonos medios sin mover los extremos
 
-- [ ] Revisar [RendererOuputShader.cpp](../../src/Cafe/HW/Latte/Renderer/RendererOuputShader.cpp), su cabecera, `src/config/CemuConfig.{h,cpp}` y `src/gui/wxgui/GeneralSettings2.cpp`. Verificar la disposición de los uniformes en CPU y shader.
-- [ ] Añadir un ajuste en EV con valor neutro de 0. Evaluar una curva monótona que concentre el cambio alrededor del gris del 18 %, se atenúe hacia negro y blanco y mantenga el matiz. Aplicarla en luz lineal antes de codificar scRGB o HDR10. Probar también colores saturados.
+- [x] Revisar [RendererOuputShader.cpp](../../src/Cafe/HW/Latte/Renderer/RendererOuputShader.cpp), su cabecera, `src/config/CemuConfig.{h,cpp}` y `src/gui/wxgui/GeneralSettings2.cpp`. Verificar la disposición de los uniformes en CPU y shader.
+- [x] Añadir un ajuste en EV con valor neutro de 0. Evaluar una curva monótona que concentre el cambio alrededor del gris del 18 %, se atenúe hacia negro y blanco y mantenga el matiz. Aplicarla en luz lineal antes de codificar scRGB o HDR10. Probar también colores saturados.
 - [ ] Comparar por separado el efecto del blanco de referencia y del ajuste de medios. Conservar contraste y vibrance al 100 %. Probar 160 y 203 nits, cada uno con 0 y +0,25 EV. Fijar el pico según la pantalla. Son valores experimentales.
 
 Con contraste y vibrance neutros, para un gris de luminancia lineal normalizada Y tras decodificar sRGB, la salida actual en nits es `paper × Y + (peak − paper) × Y⁴`. Estos valores calculados permiten comprobar la ruta original con los ajustes predeterminados de 160 y 600 nits.
@@ -37,6 +37,16 @@ Con contraste y vibrance neutros, para un gris de luminancia lineal normalizada 
 - [ ] Empezar con un mapa de luminancia en nits antes de PQ o de la escala scRGB. Añadir histograma, porcentaje de píxeles en el pico y comparación A/B. Comprobar la escala con la tabla de T1. Distinguir la señal enviada de la luminancia física del panel.
 - [ ] Añadir vistas de profundidad, vectores con escala en píxeles, desoclusiones, confianza y máscara del HUD conforme existan esos datos. Revisar `BotwProbe.h`, `BotwMotion.h` y `BotwHud.h` en el [renderer Vulkan](../../src/Cafe/HW/Latte/Renderer/Vulkan/).
 - [ ] Mantener las vistas fuera del historial temporal y de las entradas de FG. Con diagnóstico desactivado comprobar que no se añadan lecturas GPU→CPU ni pases de análisis.
+
+### Estado del panel HDR y pruebas en el PC
+
+**Opciones → Ajustes de HDR** se aplica a todos los juegos con Vulkan en Windows. Activar o desactivar HDR requiere volver a iniciar el juego. Con salida HDR activa se pueden previsualizar los cinco ajustes durante la partida. Para comparar, guardar una referencia, volver a abrir el panel, cambiar un valor y alternar **Ver los ajustes guardados (A/B)**. Al desmarcar la casilla se recupera la edición en curso. **Cancelar** conserva la referencia.
+
+- La exposición de tonos medios va de −1 a +1 EV en pasos de 0,01. A 0 EV se mantiene la curva anterior. La ganancia se aplica por igual a los tres canales y se limita según el canal más alto.
+- [La prueba de curva](../../tests/rtx/hdr.py) ejecuta la función escalar del shader en CPU. Desde la raíz del repositorio, usar `python tests/rtx/hdr.py` con un compilador C++20 disponible. En Windows, usar el terminal de desarrollador de Visual Studio. Se verificaron la tabla de T1, rampas de 4097 muestras para todos los pasos de EV, colores saturados y el caso de blanco igual al pico.
+- Con pico de 600 nits, contraste y vibrancia al 100 %, el gris del 18 % calculado pasó de 29,262 a 34,798 nits con blanco de 160 y de 36,957 a 43,949 nits con blanco de 203 al pasar de 0 a +0,25 EV.
+- Se verificaron el reinicio y la persistencia en inglés y español y el panel en alemán con SDR. En una RTX 4080 se comprobó la señal scRGB y HDR10 PQ en la pantalla de aviso de actualización de BOTW EU v0. El mapa muestrea hasta 320 × 180 puntos. El histograma de 64 intervalos y el porcentaje al pico cuentan los píxeles de la imagen del juego antes de codificar la salida. La altura de las barras es logarítmica. Los diagnósticos solo aparecen en el diálogo.
+- Quedan por comparar el santuario y la salida al exterior con la actualización del juego, comprobar FG interpolando fotogramas y medir el coste en GPU. Las vistas de entradas de DLSS se mantienen pendientes como trabajo separado de T2.
 
 ## T10 · Sombras proyectadas
 

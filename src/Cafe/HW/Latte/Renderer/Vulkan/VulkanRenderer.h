@@ -507,6 +507,19 @@ private:
 
 	VkDescriptorSetLayout m_swapchainDescriptorSetLayout;
 
+	struct
+	{
+		VkBuffer storage{}, readback{};
+		VkDeviceMemory storageMemory{}, readbackMemory{};
+		void* mapped{};
+		uint64 command{}, request{};
+		int width{}, height{};
+		float peak{};
+	} m_hdrCapture;
+	void InitHdrCapture();
+	bool BeginHdrCapture(int width, int height, float peak);
+	void EndHdrCapture();
+
 	VkQueue m_graphicsQueue, m_presentQueue;
 
 	// swapchain

@@ -20,7 +20,13 @@ public:
 		float hdrPeak;
 		float hdrContrast;
 		float hdrVibrance;
+		float hdrMidtonesEV;
+		Vector2f hdrCaptureOrigin;
 	};
+	static_assert(offsetof(OutputUniformVariables, hdrPaper) == 36);
+	static_assert(offsetof(OutputUniformVariables, hdrMidtonesEV) == 52);
+	static_assert(offsetof(OutputUniformVariables, hdrCaptureOrigin) == 56);
+	static_assert(sizeof(OutputUniformVariables) == 64);
 	enum Shader
 	{
 		kCopy,

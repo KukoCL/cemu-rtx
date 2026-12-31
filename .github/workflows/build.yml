@@ -39,8 +39,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check adaptive frame generation and motion matching
+      - name: Check HDR calibration, adaptive frame generation and motion matching
         run: |
+          python3 tests/rtx/hdr.py
           for test in policy match; do
             g++ -std=c++20 -Isrc "tests/rtx/$test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"

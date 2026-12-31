@@ -27,9 +27,17 @@ The HDR controls are independent of the Breath of the Wild integration.
 | DLAA and DLSS Super Resolution | Choose DLAA or Quality, Balanced, Performance or Ultra Performance. Use the automatic model or request J, K, L or M. NVIDIA App overrides may take precedence. |
 | Frame Generation | Fixed or dynamic multipliers depend on the GPU and driver. RTX 40 offers 2× by default. RTX 50 exposes higher multipliers subject to runtime support. A dynamic target is a goal, not a frame cap. |
 | NVIDIA Reflex | Choose Off, On or Boost. Frame Generation requires Reflex. |
-| HDR (Vulkan) | Enable HDR on the next game launch in Graphics. Adjust paper white, peak brightness, contrast and vibrance. Use an HDR-capable display and enable HDR in Windows. |
+| HDR (Vulkan) | Enable HDR in Windows and open **Options → HDR settings**. The switch takes effect at the next game launch. Peak brightness, paper white, midtones, contrast and vibrance apply to all games. |
 
 The experimental [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.2) for RTX 40 is optional and separate from NVIDIA Streamline. The Windows release includes version 1.7.2 in `streamline/MFGUnlocker.dll`. To use the unlocker, enable it in DLSS options and select Dynamic or 3×–6×. Restart Cemu to unload it. See the [third-party notices](bin/streamline/MFGUnlocker.license.txt).
+
+### Calibrating HDR
+
+Set peak brightness to match your display. Start with contrast and vibrance at 100%, paper white at 160 nits and midtones at 0 EV. The neutral setting preserves the original curve. In an HDR game, reopen **Options → HDR settings** and try +0.25 EV. This raises 18% gray while preserving black and peak white. Try 203 nits separately to compare a brighter reference white.
+
+Use **Preview saved settings (A/B)** to switch to your saved calibration. Clear it to return to your edits. **Cancel** discards the preview. **Restore defaults** resets the five sliders.
+
+On supported Vulkan devices, **Show signal luminance map and histogram** samples the TV output up to four times per second. Both charts use the same color scale from black to the selected peak in nits. Bar height uses logarithmic pixel counts. The peak percentage counts all game pixels at the peak, excluding letterbox bars added by Cemu. The measurements describe the linear signal before scRGB scaling or HDR10 encoding. Actual panel brightness depends on your display.
 
 ## Updates and diagnostics
 

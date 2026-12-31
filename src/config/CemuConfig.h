@@ -445,6 +445,7 @@ struct CemuConfig
 	ConfigValue<bool> hdrEnabled{ false };
 	ConfigValue<int> hdrPaper{ 160 };
 	ConfigValue<int> hdrPeak{ 600 };
+	ConfigValue<int> hdrMidtonesEV100{ 0 };
 	ConfigValue<int> hdrContrast{ 100 };
 	ConfigValue<int> hdrVibrance{ 100 };
 	ConfigValue<int> vsync{ 0 }; // 0 = off, 1+ = depending on render backend

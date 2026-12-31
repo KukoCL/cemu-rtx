@@ -61,5 +61,16 @@
   "RTX is confirmed only for Breath of the Wild (EU, v208). Other versions are unverified.": "仅在欧版 Breath of the Wild（v208）中确认 RTX 可用。其他版本尚未验证。",
   "Downloading NVIDIA Streamline SDK (%d MB)…": "正在下载 NVIDIA Streamline SDK（%d MB）…",
   "Could not install NVIDIA Streamline. Cemu will start without RTX.": "无法安装 NVIDIA Streamline。Cemu 将在禁用 RTX 的情况下启动。",
-  "Cemu RTX": "Cemu RTX"
+  "Cemu RTX": "Cemu RTX",
+  "HDR settings…": "HDR 设置…",
+  "Use Vulkan and enable HDR in Windows. These settings apply to all games.": "请使用 Vulkan 并在 Windows 中启用 HDR。这些设置适用于所有游戏。",
+  "Midtones": "中间调",
+  "%s EV": "%s EV",
+  "Midtones adjust 18% gray while keeping black and peak white fixed.": "调节 18% 灰度，同时保持黑位和峰值白色亮度不变。",
+  "Restore defaults": "恢复默认值",
+  "Output signal (%s)": "输出信号 (%s)",
+  "Preview saved settings (A/B)": "预览已保存的设置 (A/B)",
+  "Show signal luminance map and histogram": "显示信号亮度图和直方图",
+  "Pixels at peak: %s%%": "达到峰值的像素：%s%%",
+  "Could not save HDR settings.": "无法保存 HDR 设置。"
 }

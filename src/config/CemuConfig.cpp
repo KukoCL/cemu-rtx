@@ -132,6 +132,7 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 	mtl_graphic_device_uuid = graphic.get("mtlDevice", 0);
 	vsync = graphic.get("VSync", 0);
 	hdrEnabled = graphic.get("HdrEnabled", false);
+	hdrMidtonesEV100 = std::clamp(graphic.get("HdrMidtonesEV100", 0), -100, 100);
 	hdrContrast = std::clamp(graphic.get("HdrContrast", 100), 50, 150);
 	hdrVibrance = std::clamp(graphic.get("HdrVibrance", 100), 0, 200);
 	hdrPeak = std::clamp(graphic.get("HdrPeak", 600), 200, 4000);
@@ -375,6 +376,7 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	graphic.set("HdrEnabled", hdrEnabled);
 	graphic.set("HdrPaper", hdrPaper);
 	graphic.set("HdrPeak", hdrPeak);
+	graphic.set("HdrMidtonesEV100", hdrMidtonesEV100);
 	graphic.set("HdrContrast", hdrContrast);
 	graphic.set("HdrVibrance", hdrVibrance);
 	graphic.set("OverrideAppGammaPreference", overrideAppGammaPreference);
