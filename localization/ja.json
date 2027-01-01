@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "影の設定を保存できませんでした。",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nシャドウマップの解像度を上げて影の輪郭のギザギザを軽減します。\n解像度が高いほど多くの GPU メモリを使用します。\n\nグラフィックパックの影の設定は無視されます。"
+  "Enable and override shadow graphics packs": "影のグラフィックパックを有効にして上書きする",
+  "Shadow map resolution": "シャドウマップの解像度",
+  "Shadow filter": "影のフィルター",
+  "Shadow draw distance": "影の描画距離",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "フィルターを大きくすると影の輪郭が滑らかになります。描画距離はシャドウマップの範囲内で影が薄れる位置を調整します。解像度を上げると GPU メモリの使用量が増えます。",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ はディスプレイが報告するピーク輝度を使用します。",
+  "Display peak unavailable. HDR10+ uses the manual value.": "ピーク輝度を取得できません。HDR10+ は手動設定値を使用します。",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS（実験的）",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS は接地部分の影をくっきりと描画し、物体から離れるほど影を柔らかくします。フレームレートが低下する場合があります。",
+  "Ray-traced shadow distance": "レイトレーシングによる影の描画距離",
+  "%d units": "%d ユニット",
+  "Enable ray-traced shadows in Breath of the Wild": "Breath of the Wild でレイトレーシングによる影を有効にする",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Vulkan が必要です。有効にすると、グラフィックパックの影の設定よりも優先されます。",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "距離はカメラを基準に測定します。範囲外ではゲーム本来の影を使用します。",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "初期値は 80 ユニットです。距離を長くするとフレームレートが低下する場合があります。変更は次回ゲーム起動時に反映されます。"
 }

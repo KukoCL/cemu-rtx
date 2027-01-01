@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Не вдалося зберегти налаштування тіней.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nПідвищте роздільність карт тіней, щоб зменшити зубчастість країв.\nВища роздільність потребує більше відеопам’яті.\n\nНалаштування тіней із графічних пакетів ігноруються."
+  "Enable and override shadow graphics packs": "Увімкнути й перевизначити графічні пакети тіней",
+  "Shadow map resolution": "Роздільність карт тіней",
+  "Shadow filter": "Фільтр тіней",
+  "Shadow draw distance": "Дальність промальовування тіней",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Більші фільтри пом’якшують краї. Дальність регулює згасання тіней у межах доступних карт. Вища роздільність потребує більше відеопам’яті.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ використовує пікову яскравість, яку повідомляє дисплей.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Пікова яскравість недоступна. HDR10+ використовує задане вручну значення.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (експериментально)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS зберігає чіткість тіней у точці контакту й пом’якшує їх із віддаленням від об’єкта. Частота кадрів може знизитися.",
+  "Ray-traced shadow distance": "Дальність тіней із трасуванням променів",
+  "%d units": "%d од.",
+  "Enable ray-traced shadows in Breath of the Wild": "Увімкнути тіні з трасуванням променів у Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Потрібен Vulkan. Якщо цей параметр увімкнено, він має пріоритет над налаштуваннями тіней у графічних пакетах.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "Відстань вимірюється від камери. За межами цього діапазону гра використовує оригінальні тіні.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Типове значення — 80 одиниць. Збільшення відстані може знизити частоту кадрів. Зміни набудуть чинності під час наступного запуску гри."
 }

@@ -104,6 +104,10 @@ class HdrSettingsDialog final : public wxDialog
 	};
 	Row m_paper, m_peak, m_midtones, m_contrast, m_vibrance;
 	bool m_plusAvailable = false;
+	int m_manualPeak = 1000;
+	int m_monitorPeak = 0;
+	float m_activePeak = 0;
+	wxStaticText* m_peakHint;
 	wxCheckBox *m_enabled, *m_botw, *m_plus, *m_compare, *m_diagnostics;
 	wxStaticText* m_status;
 	HdrSignalPanel* m_signal;
@@ -115,14 +119,14 @@ class HdrSettingsDialog final : public wxDialog
 
 	Calibration Values() const
 	{
-		return {m_paper.slider->GetValue(), m_peak.slider->GetValue(), m_midtones.slider->GetValue(),
-		        m_contrast.slider->GetValue(), m_vibrance.slider->GetValue(), m_botw->IsChecked()};
+		return {m_paper.slider->GetValue(), m_manualPeak, m_midtones.slider->GetValue(),
+		        m_contrast.slider->GetValue(), m_vibrance.slider->GetValue(), m_botw->IsChecked(), m_plus->IsChecked()};
 	}
 
 	static Calibration Saved()
 	{
 		auto& c = GetConfig();
-		return {c.hdrPaper, c.hdrPeak, c.hdrMidtonesEV100, c.hdrContrast, c.hdrVibrance, c.hdrBotwHighlights};
+		return {c.hdrPaper, c.hdrPeak, c.hdrMidtonesEV100, c.hdrContrast, c.hdrVibrance, c.hdrBotwHighlights, c.hdr10PlusGaming};
 	}
 
 	static void Store(const Calibration& values, bool enabled)
@@ -140,7 +144,7 @@ class HdrSettingsDialog final : public wxDialog
 	void SetValues(const Calibration& values)
 	{
 		m_paper.slider->SetValue(values.paper);
-		m_peak.slider->SetValue(values.peak);
+		m_manualPeak = values.peak;
 		m_midtones.slider->SetValue(values.midtonesEV100);
 		m_contrast.slider->SetValue(values.contrast);
 		m_vibrance.slider->SetValue(values.vibrance);
@@ -160,14 +164,28 @@ class HdrSettingsDialog final : public wxDialog
 			m_comparing = m_compare->IsChecked();
 			if (m_comparing)
 				m_draft = Values();
-			SetValues(m_comparing ? Saved() : m_draft);
+			const auto values = m_comparing ? Saved() : m_draft;
+			m_plus->SetValue(m_plusAvailable && values.useDisplayPeak);
+			SetValues(values);
 		}
 		FindWindow(wxID_OK)->Enable(!m_comparing);
 		m_enabled->Enable(!m_comparing);
 		m_plus->Enable(m_plusAvailable && m_enabled->IsChecked() && !m_comparing);
 		const bool edit = (live || m_enabled->IsChecked()) && !m_comparing;
-		for (auto row : {m_paper, m_peak, m_midtones, m_contrast, m_vibrance})
+		for (auto row : {m_paper, m_midtones, m_contrast, m_vibrance})
 			row.slider->Enable(edit);
+		m_activePeak = displayPeak.load();
+		const bool automatic = m_plus->IsChecked();
+		const int detected = live ? int(std::lround(m_activePeak)) : m_monitorPeak;
+		const int shownPeak = automatic && detected ? detected : m_manualPeak;
+		m_peak.slider->Enable(edit && !automatic);
+		if (m_peak.slider->GetMin() != std::min(200, shownPeak) || m_peak.slider->GetMax() != std::max(4000, shownPeak))
+			m_peak.slider->SetRange(std::min(200, shownPeak), std::max(4000, shownPeak));
+		m_peak.slider->SetValue(shownPeak);
+		m_peakHint->SetLabel(detected ? _("HDR10+ uses the peak brightness reported by the display.")
+			: _("Display peak unavailable. HDR10+ uses the manual value."));
+		m_peakHint->Wrap(FromDIP(480));
+		m_peakHint->Show(automatic);
 		m_botw->Enable(edit);
 		FindWindow(wxID_RESET)->Enable(edit);
 		m_compare->Enable(live);
@@ -180,8 +198,8 @@ class HdrSettingsDialog final : public wxDialog
 			m_status->SetLabel(wxString::Format(_("Output signal (%s)"), name));
 		}
 		const auto values = Values();
-		m_paper.value->SetLabel(wxString::Format(_("%d nits"), values.paper));
-		m_peak.value->SetLabel(wxString::Format(_("%d nits"), values.peak));
+		m_paper.value->SetLabel(wxString::Format(_("%d nits"), std::min(values.paper, shownPeak)));
+		m_peak.value->SetLabel(wxString::Format(_("%d nits"), shownPeak));
 		const auto ev = wxString::Format(values.midtonesEV100 ? "%+.2f" : "%.2f", values.midtonesEV100 / 100.0);
 		m_midtones.value->SetLabel(wxString::Format(_("%s EV"), ev));
 		m_contrast.value->SetLabel(wxString::Format(_("%d%%"), values.contrast));
@@ -210,7 +228,7 @@ class HdrSettingsDialog final : public wxDialog
 	void Tick(wxTimerEvent&)
 	{
 		using namespace HdrOutput;
-		if (m_format != format.load() ||
+		if (m_format != format.load() || m_activePeak != displayPeak.load() ||
 		    m_diagnostics->IsEnabled() != (format != Format::SDR && canCapture))
 		{
 			RefreshPreview();
@@ -240,6 +258,8 @@ public:
 #ifdef _WIN32
 		m_plusAvailable = GetConfig().graphic_api.GetValue() == GraphicAPI::kVulkan && HdrGaming::available(static_cast<HWND>(parent->GetHandle()));
 		m_plus->SetValue(m_plusAvailable && GetConfig().hdr10PlusGaming);
+		if (m_plusAvailable)
+			m_monitorPeak = int(std::lround(HdrGaming::readPeak(MonitorFromWindow(static_cast<HWND>(parent->GetHandle()), MONITOR_DEFAULTTONULL))));
 		body->Add(m_plus, 0, wxTOP, gap / 2);
 #else
 		m_plus->Hide();
@@ -261,7 +281,7 @@ public:
 			grid->Add(text, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
 			return Row{slider, text};
 		};
-		m_peak = row(_("Peak brightness"), 200, 4000, wxString::Format(_("%d nits"), 4000));
+		m_peak = row(_("Peak brightness"), 200, 4000, wxString::Format(_("%d nits"), 10000));
 		m_paper = row(_("Paper white"), 80, 500, wxString::Format(_("%d nits"), 500));
 		m_midtones = row(_("Midtones"), -100, 100, wxString::Format(_("%s EV"), "+1.00"));
 		m_contrast = row(_("Contrast"), 50, 150, wxString::Format(_("%d%%"), 150));
@@ -269,6 +289,8 @@ public:
 		m_botw = new wxCheckBox(this, wxID_ANY, _("BOTW: Recover highlight detail (experimental)"));
 		SetValues(Saved());
 		body->Add(grid, 0, wxEXPAND);
+		m_peakHint = new wxStaticText(this, wxID_ANY, wxEmptyString);
+		body->Add(m_peakHint, 0, wxTOP, gap / 2);
 		auto* note = new wxStaticText(this, wxID_ANY, _("Midtones adjust 18% gray while keeping black and peak white fixed."));
 		note->Wrap(FromDIP(480));
 		body->Add(note, 0, wxTOP, gap / 2);
@@ -293,16 +315,20 @@ public:
 		FindWindow(wxID_CANCEL)->SetLabel(_("Cancel"));
 		body->Add(buttons, 0, wxEXPAND | wxTOP, gap);
 		Bind(wxEVT_SLIDER, [this](wxCommandEvent& event) {
+			if (event.GetEventObject() == m_peak.slider && !m_plus->IsChecked())
+				m_manualPeak = m_peak.slider->GetValue();
 			if (m_paper.slider->GetValue() > m_peak.slider->GetValue())
 			{
-				if (event.GetEventObject() == m_paper.slider)
-					m_peak.slider->SetValue(m_paper.slider->GetValue());
+				if (event.GetEventObject() == m_paper.slider && !m_plus->IsChecked())
+					m_manualPeak = m_paper.slider->GetValue();
 				else
 					m_paper.slider->SetValue(m_peak.slider->GetValue());
 			}
 			RefreshPreview();
 		});
-		Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+		Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& event) {
+			if (event.GetEventObject() == m_plus && !m_plus->IsChecked() && m_paper.slider->GetValue() > m_manualPeak)
+				m_paper.slider->SetValue(m_manualPeak);
 			RefreshPreview();
 			FitToScreen();
 		});

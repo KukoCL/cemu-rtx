@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Kunde inte spara skugginställningarna.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nHöj skuggkartornas upplösning för att minska taggiga kanter.\nHögre upplösning kräver mer grafikminne.\n\nDetta åsidosätter skugginställningarna i grafikpaketen."
+  "Enable and override shadow graphics packs": "Aktivera och åsidosätt grafikpaket för skuggor",
+  "Shadow map resolution": "Skuggkartans upplösning",
+  "Shadow filter": "Skuggfilter",
+  "Shadow draw distance": "Ritavstånd för skuggor",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Större filter mjukar upp kanterna. Avståndet styr uttoningen inom tillgängliga skuggkartor. Högre upplösning kräver mer grafikminne.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ använder den högsta ljusstyrkan som skärmen rapporterar.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Högsta ljusstyrka saknas. HDR10+ använder det manuella värdet.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (experimentell)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS håller skuggorna skarpa vid kontaktpunkten och gör dem mjukare ju längre bort från föremålet de är. Bildfrekvensen kan sjunka.",
+  "Ray-traced shadow distance": "Räckvidd för strålspårade skuggor",
+  "%d units": "%d enheter",
+  "Enable ray-traced shadows in Breath of the Wild": "Aktivera strålspårade skuggor i Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Kräver Vulkan. När inställningen är aktiverad åsidosätter den grafikpaketens skugginställningar.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "Avståndet mäts från kameran. Utanför räckvidden använder spelet sina ursprungliga skuggor.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Standardvärdet är 80 enheter. Längre avstånd kan sänka bildfrekvensen. Ändringarna gäller nästa gång du startar spelet."
 }

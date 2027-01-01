@@ -1345,15 +1345,15 @@ LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddre
 		}
 	}
 	// BOTW uses both padded render targets and unpadded views of its R16 shadow maps.
-	// Always scale from guest dimensions, including aliases, independent of pack order.
-	if (BotwShadows::mode && format == Latte::E_GX2SURFFMT::R16_UNORM &&
+	// Keep the native extents for fallback, including aliases, independent of pack order.
+	if (BotwShadows::active.enabled && format == Latte::E_GX2SURFFMT::R16_UNORM &&
 		((height == 720 && (width == 768 || width == 720)) ||
 		 (height == 360 && (width == 384 || width == 360)) ||
 		 (height == 368 && width == 384)))
 	{
 		overwriteInfo.hasResolutionOverwrite = true;
-		overwriteInfo.width = width * BotwShadows::Scale();
-		overwriteInfo.height = height * BotwShadows::Scale();
+		overwriteInfo.width = width;
+		overwriteInfo.height = height;
 		overwriteInfo.depth = depth;
 		cemuLog_log(LogType::Force, "BOTW shadow map {}x{} -> {}x{}, layers {}, depth {}", width, height,
 			overwriteInfo.width, overwriteInfo.height, depth, isDepth);

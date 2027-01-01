@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Impossibile salvare le impostazioni delle ombre.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nAumenta la risoluzione delle ombre per ridurre i bordi seghettati.\nUna risoluzione più alta richiede più memoria video.\n\nSostituisce le impostazioni delle ombre dei pacchetti grafici."
+  "Enable and override shadow graphics packs": "Abilita e sovrascrivi i pacchetti grafici delle ombre",
+  "Shadow map resolution": "Risoluzione mappe delle ombre",
+  "Shadow filter": "Filtro delle ombre",
+  "Shadow draw distance": "Distanza di disegno delle ombre",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "I filtri più grandi ammorbidiscono i bordi. La distanza regola la dissolvenza nelle mappe delle ombre disponibili. Risoluzioni maggiori richiedono più memoria video.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ usa la luminosità di picco indicata dallo schermo.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Luminosità di picco non disponibile. HDR10+ usa il valore manuale.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (sperimentale)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS mantiene le ombre nitide nel punto di contatto e le ammorbidisce man mano che si allontanano dall’oggetto. Può ridurre la frequenza dei fotogrammi.",
+  "Ray-traced shadow distance": "Distanza delle ombre con ray tracing",
+  "%d units": "%d unità",
+  "Enable ray-traced shadows in Breath of the Wild": "Attiva le ombre con ray tracing in Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Richiede Vulkan. Se attiva, questa opzione sostituisce le impostazioni delle ombre dei pacchetti grafici.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "La distanza si misura dalla telecamera. Oltre questa distanza, il gioco usa le ombre originali.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Il valore predefinito è di 80 unità. Una distanza maggiore può ridurre la frequenza dei fotogrammi. Le modifiche si applicano al prossimo avvio del gioco."
 }

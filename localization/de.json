@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Schatteneinstellungen konnten nicht gespeichert werden.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nHöhere Schattenauflösung reduziert Treppenstufen an Kanten.\nHöhere Auflösungen benötigen mehr Grafikspeicher.\n\nDies überschreibt die Schatteneinstellungen der Grafikpakete."
+  "Enable and override shadow graphics packs": "Grafikpakete für Schatten aktivieren und überschreiben",
+  "Shadow map resolution": "Schattenkartenauflösung",
+  "Shadow filter": "Schattenfilter",
+  "Shadow draw distance": "Schattensichtweite",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Größere Filter glätten Kanten. Die Entfernung regelt das Ausblenden innerhalb der verfügbaren Schattenkarten. Höhere Auflösungen benötigen mehr Grafikspeicher.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ nutzt die vom Bildschirm gemeldete Spitzenhelligkeit.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Keine Spitzenhelligkeit gemeldet. HDR10+ nutzt den manuellen Wert.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (experimentell)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "Mit PCSS bleiben Schatten am Kontaktpunkt scharf und werden mit zunehmendem Abstand zum Objekt weicher. Die Bildrate kann sinken.",
+  "Ray-traced shadow distance": "Reichweite der Raytracing-Schatten",
+  "%d units": "%d Einheiten",
+  "Enable ray-traced shadows in Breath of the Wild": "Raytracing-Schatten in Breath of the Wild aktivieren",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Erfordert Vulkan. Diese Einstellung hat bei Aktivierung Vorrang vor Grafikpaketen für Schatten.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "Die Entfernung wird von der Kamera aus gemessen. Außerhalb dieser Reichweite verwendet das Spiel die ursprünglichen Schatten.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Der Standardwert beträgt 80 Einheiten. Eine höhere Reichweite kann die Bildrate verringern. Änderungen gelten ab dem nächsten Spielstart."
 }

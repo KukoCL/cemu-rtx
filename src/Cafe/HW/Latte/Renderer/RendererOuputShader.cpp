@@ -292,7 +292,9 @@ RendererOutputShader::OutputUniformVariables RendererOutputShader::FillUniformBl
 	vars.displayGamma = GetConfig().userDisplayGamma;
 	const auto preview = HdrOutput::preview.load();
 	const auto& config = GetConfig();
-	vars.hdrPeak = float(preview ? preview->peak : config.hdrPeak.GetValue());
+	const bool automatic = preview ? preview->useDisplayPeak : config.hdr10PlusGaming.GetValue();
+	const float displayPeak = !padView && automatic ? HdrOutput::displayPeak.load() : 0.0f;
+	vars.hdrPeak = displayPeak > 0 ? displayPeak : float(preview ? preview->peak : config.hdrPeak.GetValue());
 	vars.hdrPaper = std::min(vars.hdrPeak, float(preview ? preview->paper : config.hdrPaper.GetValue()));
 	vars.hdrContrast = ((preview ? preview->contrast : config.hdrContrast.GetValue()) - 100) / 100.0f;
 	vars.hdrVibrance = ((preview ? preview->vibrance : config.hdrVibrance.GetValue()) - 100) / 100.0f;

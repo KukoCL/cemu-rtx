@@ -16,6 +16,7 @@
 #include <tuple>
 
 namespace BotwMotion::ToneProbe { struct Capture; struct Highlights; }
+namespace BotwShadowRT { struct Capture; }
 
 struct VkSupportedFormatInfo_t
 {
@@ -146,6 +147,7 @@ class VulkanRenderer : public Renderer
 	friend class LatteQueryObjectVk;
 	friend class LatteTextureReadbackInfoVk;
 	friend struct BotwMotion::ToneProbe::Capture;
+	friend struct BotwShadowRT::Capture;
 	friend struct BotwMotion::ToneProbe::Highlights;
 	friend class PipelineCompiler;
 

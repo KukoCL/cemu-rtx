@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Gölge ayarları kaydedilemedi.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nTırtıklı kenarları azaltmak için gölge haritası çözünürlüğünü artırın.\nYüksek çözünürlük daha fazla ekran kartı belleği kullanır.\n\nGrafik paketlerindeki gölge ayarları yok sayılır."
+  "Enable and override shadow graphics packs": "Gölge grafik paketlerini etkinleştir ve geçersiz kıl",
+  "Shadow map resolution": "Gölge haritası çözünürlüğü",
+  "Shadow filter": "Gölge filtresi",
+  "Shadow draw distance": "Gölge çizim mesafesi",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Büyük filtreler kenarları yumuşatır. Mesafe, gölgelerin mevcut haritalar içinde kaybolma noktasını ayarlar. Yüksek çözünürlük daha fazla ekran kartı belleği kullanır.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ ekranın bildirdiği en yüksek parlaklığı kullanır.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "En yüksek parlaklık bilgisi yok. HDR10+ elle ayarlanan değeri kullanır.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (deneysel)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS, gölgeleri temas noktasında keskin tutar ve nesneden uzaklaştıkça yumuşatır. Kare hızı düşebilir.",
+  "Ray-traced shadow distance": "Işın izlemeli gölge mesafesi",
+  "%d units": "%d birim",
+  "Enable ray-traced shadows in Breath of the Wild": "Breath of the Wild için ışın izlemeli gölgeleri etkinleştir",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Vulkan gerektirir. Etkinleştirildiğinde grafik paketlerinin gölge ayarlarını geçersiz kılar.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "Mesafe kameradan itibaren ölçülür. Bu mesafenin ötesinde oyun kendi orijinal gölgelerini kullanır.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Varsayılan değer 80 birimdir. Mesafeyi artırmak kare hızını düşürebilir. Değişiklikler oyunu bir sonraki başlatışınızda uygulanır."
 }

@@ -2,9 +2,41 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#pragma push_macro("GetHwnd")
+#undef GetHwnd
+#include <dxgi1_6.h>
+#pragma pop_macro("GetHwnd")
+#include <wrl/client.h>
+#include <cmath>
+#pragma comment(lib, "dxgi.lib")
 
 namespace HdrGaming
 {
+	// Use the Windows calibration of this output, including the user's HDR profile.
+	// Zero means the driver supplied no usable peak. Keep the manual value then.
+	inline float readPeak(HMONITOR monitor)
+	{
+		using Microsoft::WRL::ComPtr;
+		ComPtr<IDXGIFactory1> factory;
+		if (!monitor || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
+			return 0;
+		ComPtr<IDXGIAdapter1> adapter;
+		for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i)
+		{
+			ComPtr<IDXGIOutput> output;
+			for (UINT j = 0; SUCCEEDED(adapter->EnumOutputs(j, output.ReleaseAndGetAddressOf())); ++j)
+			{
+				ComPtr<IDXGIOutput6> hdr;
+				DXGI_OUTPUT_DESC1 desc{};
+				if (SUCCEEDED(output.As(&hdr)) && SUCCEEDED(hdr->GetDesc1(&desc)) &&
+					desc.Monitor == monitor && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 &&
+					std::isfinite(desc.MaxLuminance) && desc.MaxLuminance >= 80 && desc.MaxLuminance <= 10000)
+					return desc.MaxLuminance;
+			}
+		}
+		return 0;
+	}
+
 	// Public nvapi_interface.h IDs. Resolve at runtime so other GPUs need no NVAPI installation.
 	using Query = void* (*)(unsigned);
 	using Mode = int (*)(unsigned, int*);
@@ -16,6 +48,7 @@ namespace HdrGaming
 		Lifecycle unload{};
 		Mode get{}, set{};
 		unsigned display{};
+		HMONITOR monitorHandle{};
 		int previous{};
 		bool changed{};
 
@@ -42,7 +75,8 @@ namespace HdrGaming
 		{
 			MONITORINFOEXA monitor{};
 			monitor.cbSize = sizeof(monitor);
-			if (!GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTONULL), &monitor))
+			monitorHandle = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+			if (!GetMonitorInfoA(monitorHandle, &monitor))
 				return false;
 			library = LoadLibraryExW(L"nvapi64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 			if (!library)
@@ -72,6 +106,8 @@ namespace HdrGaming
 
 		bool start(HWND window)
 		{
+			if (library && monitorHandle != MonitorFromWindow(window, MONITOR_DEFAULTTONULL))
+				stop();
 			if (library)
 				return true;
 			int current = -1;

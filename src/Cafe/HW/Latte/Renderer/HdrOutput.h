@@ -14,12 +14,15 @@ namespace HdrOutput
 		int contrast = 100;
 		int vibrance = 100;
 		bool botwHighlights = true;
+		bool useDisplayPeak = false;
 	};
 
 	// The dialog owns the preview. Never serialize unsaved edits or A/B state.
 	inline std::atomic<std::shared_ptr<const Calibration>> preview;
 	enum class Format { SDR, ScRGB, HDR10 };
 	inline std::atomic<Format> format{Format::SDR};
+	// Only the main swapchain owns the active HDR10+ display calibration.
+	inline std::atomic<float> displayPeak{0.0f};
 	inline std::atomic_bool canCapture{false};
 
 	// Matches the std430 block in RendererOuputShader.cpp. Stripe histogram

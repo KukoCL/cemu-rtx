@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Nie udało się zapisać ustawień cieni.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nZwiększ rozdzielczość map cieni, aby ograniczyć postrzępione krawędzie.\nWyższa rozdzielczość wymaga więcej pamięci graficznej.\n\nTa opcja zastępuje ustawienia cieni z pakietów graficznych."
+  "Enable and override shadow graphics packs": "Włącz i zastąp pakiety graficzne cieni",
+  "Shadow map resolution": "Rozdzielczość map cieni",
+  "Shadow filter": "Filtr cieni",
+  "Shadow draw distance": "Zasięg rysowania cieni",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Większe filtry wygładzają krawędzie. Zasięg reguluje zanikanie cieni w obrębie dostępnych map. Wyższa rozdzielczość wymaga więcej pamięci graficznej.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ używa jasności szczytowej podanej przez ekran.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Brak danych o jasności szczytowej. HDR10+ używa wartości ręcznej.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (eksperymentalne)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS zachowuje ostrość cieni w miejscu styku i zmiękcza je wraz ze wzrostem odległości od obiektu. Może to zmniejszyć liczbę klatek na sekundę.",
+  "Ray-traced shadow distance": "Zasięg cieni ze śledzeniem promieni",
+  "%d units": "%d jednostek",
+  "Enable ray-traced shadows in Breath of the Wild": "Włącz cienie ze śledzeniem promieni w Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Wymaga obsługi Vulkan. Po włączeniu ta opcja zastępuje ustawienia cieni z pakietów graficznych.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "Odległość jest mierzona od kamery. Poza tym zasięgiem gra używa oryginalnych cieni.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Wartość domyślna to 80 jednostek. Większy zasięg może zmniejszyć liczbę klatek na sekundę. Zmiany zostaną zastosowane przy następnym uruchomieniu gry."
 }

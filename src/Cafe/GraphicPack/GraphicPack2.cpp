@@ -195,7 +195,11 @@ bool GraphicPack2::DeactivateGraphicPack(const std::shared_ptr<GraphicPack2>& gr
 void GraphicPack2::ActivateForCurrentTitle()
 {
 	uint64 titleId = CafeSystem::GetForegroundTitleId();
-	BotwShadows::mode = BotwRtxMode::IsBotw(titleId) && g_renderer->GetType() == RendererAPI::Vulkan ? BotwShadows::Read() : 0;
+	BotwShadows::active = BotwRtxMode::IsBotw(titleId) && g_renderer->GetType() == RendererAPI::Vulkan
+		? BotwShadows::Read() : BotwShadows::Settings{};
+	const auto& shadows = BotwShadows::active;
+	if (shadows.enabled)
+		cemuLog_log(LogType::Force, "BOTW shadows: overriding pack shadows, retaining native maps for fallback");
 	// activate graphic packs
 	for (const auto& gp : GraphicPack2::GetGraphicPacks())
 	{
@@ -220,6 +224,9 @@ void GraphicPack2::ActivateForCurrentTitle()
 				{
 					if (!itr->active)
 						continue;
+					if (shadows.enabled && gp->m_virtualPath == BotwShadows::Graphics &&
+						(itr->category == "Shadows" || itr->category == "Shadow Draw Distance"))
+						continue;
 					if (isFirst)
 						isFirst = false;
 					else
@@ -237,6 +244,7 @@ void GraphicPack2::ActivateForCurrentTitle()
 void GraphicPack2::Reset()
 {
 	s_active_graphic_packs.clear();
+	BotwShadows::active = {};
 	s_isReady = false;
 }
 
@@ -837,9 +845,8 @@ bool GraphicPack2::IsPresetVisible(const PresetPtr& preset) const
 
 std::optional<GraphicPack2::PresetVar> GraphicPack2::GetPresetVariable(const std::vector<PresetPtr>& presets, std::string_view var_name) const
 {
-	if (BotwShadows::mode && m_virtualPath == BotwShadows::Graphics &&
-		(var_name == "$shadowRes" || var_name == "$shadowNearbyStart" || var_name == "$shadowNearbyEnd" ||
-		 var_name == "$shadowFarStart" || var_name == "$shadowFarEnd"))
+	if (BotwShadows::active.enabled && m_virtualPath == BotwShadows::Graphics &&
+		std::ranges::find(BotwShadows::Variables, var_name) != std::end(BotwShadows::Variables))
 		return PresetVar{kDouble, 1.0};
 
 	// no priority and visibility filter
@@ -976,7 +983,7 @@ bool GraphicPack2::Activate()
 	if (m_activated)
 		return true;
 
-	if (BotwShadows::mode && boost::icontains(m_virtualPath.substr(m_virtualPath.rfind('/') + 1), "shadow"))
+	if (BotwShadows::active.enabled && boost::icontains(m_virtualPath.substr(m_virtualPath.rfind('/') + 1), "shadow"))
 		return false;
 
 	// check if gp should be loaded
@@ -1004,8 +1011,9 @@ bool GraphicPack2::Activate()
 	{
 		ExpressionParser parser;
 		AddConstantsForCurrentPreset(parser);
-		if (BotwShadows::mode && m_virtualPath == BotwShadows::Graphics)
-			parser.AddConstant("$shadowRes", 1.0);
+		if (BotwShadows::active.enabled && m_virtualPath == BotwShadows::Graphics)
+			for (auto name : BotwShadows::Variables)
+				parser.AddConstant(name, 1.0);
 
 		bool snapExtents = false;
 #if BOOST_OS_WINDOWS
@@ -1162,7 +1170,7 @@ const std::string* GraphicPack2::FindCustomShaderSource(uint64 shaderBaseHash, u
 	for (const auto& gp : GraphicPack2::GetActiveGraphicPacks())
 	{
 		// Graphics also replaces both blur passes to compensate for shadow scaling.
-		if (BotwShadows::mode && gp->m_virtualPath == BotwShadows::Graphics &&
+		if (BotwShadows::active.enabled && gp->m_virtualPath == BotwShadows::Graphics &&
 			((type == GP_SHADER_TYPE::PIXEL && BotwShadows::IsLightingPass(shaderBaseHash, shaderAuxHash)) ||
 			 (type == GP_SHADER_TYPE::VERTEX && BotwShadows::IsBlurPass(shaderBaseHash, shaderAuxHash))))
 			continue;

@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "تعذر حفظ إعدادات الظلال.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nارفع دقة خرائط الظلال لتقليل تعرج الحواف.\nتستهلك الدقة الأعلى ذاكرة رسومية أكبر.\n\nيتجاوز هذا الخيار إعدادات الظلال في حزم الرسومات."
+  "Enable and override shadow graphics packs": "تفعيل حزم الرسومات الخاصة بالظلال وتجاوز إعداداتها",
+  "Shadow map resolution": "دقة خريطة الظلال",
+  "Shadow filter": "مرشح الظلال",
+  "Shadow draw distance": "مسافة رسم الظلال",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "تنعّم المرشحات الأكبر الحواف. تتحكم المسافة في تلاشي الظلال ضمن الخرائط المتاحة. تستهلك الدقة الأعلى ذاكرة رسومات أكبر.",
+  "HDR10+ uses the peak brightness reported by the display.": "يستخدم HDR10+ ذروة السطوع التي تبلغ عنها الشاشة.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "ذروة سطوع الشاشة غير متاحة. يستخدم HDR10+ القيمة اليدوية.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (تجريبي)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "يحافظ PCSS على حدة الظلال عند التلامس وينعّمها كلما ابتعدت عن الجسم. قد ينخفض معدل الإطارات.",
+  "Ray-traced shadow distance": "مدى الظلال بتتبع الأشعة",
+  "%d units": "%d وحدة",
+  "Enable ray-traced shadows in Breath of the Wild": "تفعيل ظلال تتبع الأشعة في Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "يتطلب Vulkan. عند التفعيل، يتجاوز هذا الإعداد حزم الرسومات الخاصة بالظلال.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "تُقاس المسافة من الكاميرا. خارج هذا النطاق، تستخدم اللعبة ظلالها الأصلية.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "القيمة الافتراضية 80 وحدة. قد تؤدي زيادة المسافة إلى خفض معدل الإطارات. تُطبّق التغييرات عند تشغيل اللعبة في المرة التالية."
 }

@@ -19,7 +19,9 @@
 #include "BotwProbe.h"
 #include "BotwStreamline.h"
 #include "Cafe/HW/Latte/Renderer/HdrOutput.h"
+#include "BotwShadowDevice.h"
 #include "BotwMotion.h"
+#include "BotwShadowCapture.h"
 extern bool hasValidFramebufferAttached;
 
 // includes only states that may change during minimal drawcalls
@@ -856,7 +858,18 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 				VK_COMPARE_OP_GREATER_OR_EQUAL,
 				VK_COMPARE_OP_ALWAYS,
 			};
-			if (depthCompareMode == 1)
+			const bool rawDepth = depthCompareMode && shader->rawDepthTextureUnit == relative_textureUnit;
+			if (rawDepth)
+			{
+				// Keep the depth view selected by LatteTextureLegacy, but expose
+				// individual depths to the replacement shader.
+				samplerInfo.compareEnable = VK_FALSE;
+				samplerInfo.minFilter = samplerInfo.magFilter = VK_FILTER_NEAREST;
+				samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+				samplerInfo.anisotropyEnable = VK_FALSE;
+				samplerInfo.addressModeU = samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+			}
+			else if (depthCompareMode == 1)
 			{
 				samplerInfo.compareEnable = VK_TRUE;
 				samplerInfo.compareOp = s_vkCompareOps[(size_t)samplerWords->WORD0.get_DEPTH_COMPARE_FUNCTION()];
@@ -869,7 +882,9 @@ VkDescriptorSetInfo* VulkanRenderer::draw_getOrCreateDescriptorSet(PipelineInfo*
 			// border
 			auto borderType = samplerWords->WORD0.get_BORDER_COLOR_TYPE();
 
-			if (borderType == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_BORDER_COLOR_TYPE::TRANSPARENT_BLACK)
+			if (rawDepth)
+				samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+			else if (borderType == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_BORDER_COLOR_TYPE::TRANSPARENT_BLACK)
 				samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
 			else if (borderType == Latte::LATTE_SQ_TEX_SAMPLER_WORD0_0::E_BORDER_COLOR_TYPE::OPAQUE_BLACK)
 				samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
@@ -1629,6 +1644,12 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
         BotwMotion::run(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE]);
         if(BotwBench::enabled) BotwBench::meter.host+=std::chrono::duration<double,std::milli>(BotwBench::Meter::Clock::now()-begin).count();
 	}
+	auto& shadowCapture = BotwShadowRT::capture;
+	const bool captureShadow = shadowCapture.prepare(*this, m_state.currentCommandBuffer, m_state.activeFBO,
+		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount, instanceCount}, false);
+	if (BotwShadowRT::feedback && pixelShader && BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash))
+		shadowCapture.lighting(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8]);
+
 	draw_setRenderPass();
 	BotwProbe::sample(m_state.activeFBO, vertexShader, pixelShader, m_state.boundTexture, uint32(indexDataMPTR), count, baseVertex);
 
@@ -1688,15 +1709,23 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
         BotwMotion::Hud::restore(m_state.currentCommandBuffer,m_state.currentViewport);
     // A successful reconstruction overwrites the entire FXAA destination.
     if(!botwFxaa || BotwSL::pending!=BotwMotion::frame){
+        if (pipeline_info->pixelShaderVk && pipeline_info->pixelShaderVk->usesShadowMask)
+            BotwShadowRT::scene.bind(m_state.currentCommandBuffer, vkObjPipeline->m_pipelineLayout,
+                shadowCapture.hasMask && shadowCapture.matches(m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8]));
+        if (captureShadow) shadowCapture.begin(m_state.currentCommandBuffer);
         if(hostIndexType!=INDEX_TYPE::NONE)
             vkCmdDrawIndexed(m_state.currentCommandBuffer,hostIndexCount,instanceCount,0,baseVertex,baseInstance);
         else
             vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
+        if (captureShadow) shadowCapture.end(m_state.currentCommandBuffer);
     }
 	if (pixelShader && pixelShader->baseHash == 0x37040a485a29d54eULL && m_state.activeFBO)
+	{
+		shadowCapture.color(*this, m_state.currentCommandBuffer, static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
 		BotwMotion::ToneProbe::capture.sample(*this, m_state.currentCommandBuffer,
 			m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE], m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 1],
 			static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
+	}
 	if (botwFxaa && BotwMotion::Hud::enabled)
 	{
 		draw_endRenderPass();
@@ -1837,6 +1866,12 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
         BotwMotion::run(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE]);
         if(BotwBench::enabled) BotwBench::meter.host+=std::chrono::duration<double,std::milli>(BotwBench::Meter::Clock::now()-begin).count();
 	}
+	auto& shadowCapture = BotwShadowRT::capture;
+	const bool captureShadow = shadowCapture.prepare(*this, m_state.currentCommandBuffer, m_state.activeFBO,
+		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount, instanceCount}, true);
+	if (BotwShadowRT::feedback && pixelShader && BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash))
+		shadowCapture.lighting(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8]);
+
 	draw_setRenderPass();
 	BotwProbe::sample(m_state.activeFBO, vertexShader, pixelShader, m_state.boundTexture, uint32(indexDataMPTR), count, baseVertex);
 
@@ -1925,15 +1960,23 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
         BotwMotion::Hud::restore(m_state.currentCommandBuffer,m_state.currentViewport);
     // A successful reconstruction overwrites the entire FXAA destination.
     if(!botwFxaa || BotwSL::pending!=BotwMotion::frame){
+        if (pipeline_info->pixelShaderVk && pipeline_info->pixelShaderVk->usesShadowMask)
+            BotwShadowRT::scene.bind(m_state.currentCommandBuffer, vkObjPipeline->m_pipelineLayout,
+                shadowCapture.hasMask && shadowCapture.matches(m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8]));
+        if (captureShadow) shadowCapture.begin(m_state.currentCommandBuffer);
         if(hostIndexType!=INDEX_TYPE::NONE)
             vkCmdDrawIndexed(m_state.currentCommandBuffer,hostIndexCount,instanceCount,0,baseVertex,baseInstance);
         else
             vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
+        if (captureShadow) shadowCapture.end(m_state.currentCommandBuffer);
     }
 	if (pixelShader && pixelShader->baseHash == 0x37040a485a29d54eULL && m_state.activeFBO)
+	{
+		shadowCapture.color(*this, m_state.currentCommandBuffer, static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
 		BotwMotion::ToneProbe::capture.sample(*this, m_state.currentCommandBuffer,
 			m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE], m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 1],
 			static_cast<LatteTextureViewVk*>(m_state.activeFBO->colorBuffer[0].texture));
+	}
 	if (botwFxaa && BotwMotion::Hud::enabled)
 	{
 		draw_endRenderPass();

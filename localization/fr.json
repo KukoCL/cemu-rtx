@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Impossible d’enregistrer les réglages des ombres.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nAugmente la résolution des ombres pour réduire les effets d’escalier.\nUne résolution plus élevée consomme plus de mémoire vidéo.\n\nCe réglage remplace les paramètres d’ombres des packs graphiques."
+  "Enable and override shadow graphics packs": "Activer et remplacer les packs graphiques des ombres",
+  "Shadow map resolution": "Résolution des cartes d’ombres",
+  "Shadow filter": "Filtre des ombres",
+  "Shadow draw distance": "Distance d’affichage des ombres",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Les grands filtres adoucissent les contours. La distance règle la disparition progressive des ombres dans les cartes disponibles. Une résolution plus élevée consomme plus de mémoire vidéo.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ utilise la luminosité maximale indiquée par l’écran.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Luminosité maximale indisponible. HDR10+ utilise la valeur manuelle.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (expérimental)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS garde les ombres nettes au point de contact et les adoucit à mesure qu’elles s’éloignent de l’objet. La fréquence d’images peut diminuer.",
+  "Ray-traced shadow distance": "Distance des ombres par lancer de rayons",
+  "%d units": "%d unités",
+  "Enable ray-traced shadows in Breath of the Wild": "Activer les ombres par lancer de rayons dans Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Nécessite Vulkan. Une fois activé, ce réglage remplace celui des packs graphiques dédiés aux ombres.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "La distance est mesurée depuis la caméra. Au-delà de cette portée, le jeu utilise ses ombres d’origine.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "La valeur par défaut est de 80 unités. Une portée accrue peut réduire la fréquence d’images. Les changements s’appliquent au prochain lancement du jeu."
 }

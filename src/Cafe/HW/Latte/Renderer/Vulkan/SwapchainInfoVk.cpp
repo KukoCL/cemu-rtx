@@ -7,6 +7,7 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "HdrGaming.h"
+#include "Cafe/HW/Latte/Renderer/HdrOutput.h"
 
 SwapchainInfoVk::SwapchainInfoVk(bool mainWindow, Vector2i size) : mainWindow(mainWindow), m_desiredExtent(size)
 {
@@ -41,6 +42,8 @@ void SwapchainInfoVk::Create()
 		const bool fg = BotwFGRequested();
 		bool plus = false;
 #ifdef _WIN32
+		if (mainWindow)
+			HdrOutput::displayPeak = 0;
 		if (mainWindow && HdrGaming::requested)
 		{
 			const bool available = std::any_of(details.formats.begin(), details.formats.end(), [](const auto& fmt) {
@@ -48,7 +51,13 @@ void SwapchainInfoVk::Create()
 					&& fmt.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
 			});
 			plus = available && HdrGaming::session.start(static_cast<HWND>(WindowSystem::GetWindowInfo().canvas_main.surface));
-			if (!plus)
+			if (plus)
+			{
+				HdrOutput::displayPeak = HdrGaming::readPeak(HdrGaming::session.monitorHandle);
+				if (!HdrOutput::displayPeak.load())
+					cemuLog_log(LogType::Force, "HDR10+ Gaming: display peak unavailable, using manual calibration");
+			}
+			else
 			{
 				HdrGaming::session.stop();
 				cemuLog_log(LogType::Force, "HDR10+ Gaming: unavailable (PQ supported: {}), using normal HDR path", available);
@@ -66,8 +75,10 @@ void SwapchainInfoVk::Create()
 				break;
 			}
 		}
+		const float automatic = HdrOutput::displayPeak.load();
 		if (m_surfaceFormat.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT)
-			cemuLog_log(LogType::Force, "Vulkan HDR: HDR10 PQ, peak {} nits", cemuVkHdrPeak);
+			cemuLog_log(LogType::Force, "Vulkan HDR: HDR10 PQ, peak {} nits ({})", plus && automatic ? automatic : cemuVkHdrPeak,
+				plus && automatic ? "display" : "manual");
 		else if (m_surfaceFormat.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT)
 			cemuLog_log(LogType::Force, "Vulkan HDR: scRGB FP16, peak {} nits", cemuVkHdrPeak);
 		else

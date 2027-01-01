@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "No s’han pogut desar els ajustos d’ombres.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nAugmenta la resolució dels mapes d’ombres per reduir les vores dentades.\nUna resolució més alta utilitza més memòria gràfica.\n\nAquesta opció substitueix els ajustos d’ombres dels paquets gràfics."
+  "Enable and override shadow graphics packs": "Activa i sobreescriu els paquets gràfics d’ombres",
+  "Shadow map resolution": "Resolució del mapa d’ombres",
+  "Shadow filter": "Filtre d’ombres",
+  "Shadow draw distance": "Distància de dibuix de les ombres",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Els filtres més grans suavitzen les vores. La distància regula l’esvaïment dins dels mapes d’ombres disponibles. Una resolució més alta consumeix més memòria gràfica.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ fa servir la brillantor màxima indicada per la pantalla.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Brillantor màxima no disponible. HDR10+ fa servir el valor manual.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (experimental)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "El PCSS manté les ombres nítides al punt de contacte i les suavitza a mesura que s’allunyen de l’objecte. Pot reduir la taxa de fotogrames.",
+  "Ray-traced shadow distance": "Distància de les ombres amb traçat de raigs",
+  "%d units": "%d unitats",
+  "Enable ray-traced shadows in Breath of the Wild": "Activa les ombres amb traçat de raigs a Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Requereix Vulkan. Quan s’activa, aquest ajust té prioritat sobre els paquets gràfics d’ombres.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "La distància es mesura des de la càmera. Més enllà d’aquest abast, el joc utilitza les ombres originals.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "El valor predeterminat és de 80 unitats. Augmentar la distància pot reduir els fotogrames per segon. Els canvis s’aplicaran quan tornis a iniciar el joc."
 }

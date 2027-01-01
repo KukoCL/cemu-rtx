@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Az árnyékbeállítások mentése sikertelen.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nA nagyobb árnyéktérkép-felbontás csökkenti az élek recézettségét.\nA nagyobb felbontás több videomemóriát igényel.\n\nEz felülírja a grafikai csomagok árnyékbeállításait."
+  "Enable and override shadow graphics packs": "Árnyékok grafikai csomagjainak engedélyezése és felülbírálása",
+  "Shadow map resolution": "Árnyéktérkép felbontása",
+  "Shadow filter": "Árnyékszűrő",
+  "Shadow draw distance": "Árnyékok kirajzolási távolsága",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "A nagyobb szűrők lágyítják a széleket. A távolság az elérhető árnyéktérképeken belüli elhalványulást szabályozza. A nagyobb felbontás több videomemóriát igényel.",
+  "HDR10+ uses the peak brightness reported by the display.": "A HDR10+ a kijelző által jelzett csúcsfényerőt használja.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "A csúcsfényerő nem érhető el. A HDR10+ a kézi értéket használja.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (kísérleti)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "A PCSS az érintkezésnél élesen tartja az árnyékokat, a tárgytól távolodva pedig lágyítja őket. Csökkenhet a képkockasebesség.",
+  "Ray-traced shadow distance": "Sugárkövetéses árnyékok távolsága",
+  "%d units": "%d egység",
+  "Enable ray-traced shadows in Breath of the Wild": "Sugárkövetéses árnyékok bekapcsolása a Breath of the Wild játékban",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "A funkcióhoz Vulkan szükséges. Bekapcsolva felülírja a grafikai csomagok árnyékbeállításait.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "A távolságot a kamerától mérjük. Ezen a határon túl a játék az eredeti árnyékokat használja.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "Az alapérték 80 egység. A nagyobb távolság csökkentheti a képkockasebességet. A változtatások a játék következő indításakor lépnek életbe."
 }

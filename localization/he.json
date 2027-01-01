@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "שמירת הגדרות הצללים נכשלה.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nהגדלת הרזולוציה של מפות הצל מפחיתה קצוות משוננים.\nרזולוציה גבוהה יותר צורכת יותר זיכרון גרפי.\n\nהגדרה זו עוקפת את הגדרות הצללים בחבילות הגרפיקה."
+  "Enable and override shadow graphics packs": "הפעלה ועקיפה של חבילות הגרפיקה לצללים",
+  "Shadow map resolution": "רזולוציית מפת הצללים",
+  "Shadow filter": "מסנן צללים",
+  "Shadow draw distance": "מרחק הצגת הצללים",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "מסננים גדולים יותר מרככים את הקצוות. המרחק קובע היכן הצללים דועכים בגבולות המפות הזמינות. רזולוציה גבוהה יותר צורכת יותר זיכרון גרפי.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ משתמש בבהירות השיא שהמסך מדווח עליה.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "בהירות השיא אינה זמינה. HDR10+ משתמש בערך הידני.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (ניסיוני)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "שיטת PCSS שומרת על חדות הצללים בנקודת המגע ומרככת אותם ככל שהם מתרחקים מהעצם. קצב הפריימים עשוי לרדת.",
+  "Ray-traced shadow distance": "טווח צללים במעקב קרניים",
+  "%d units": "%d יחידות",
+  "Enable ray-traced shadows in Breath of the Wild": "הפעלת צללים במעקב קרניים ב־Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "נדרש Vulkan. כשהאפשרות מופעלת, היא גוברת על הגדרות הצללים של חבילות הגרפיקה.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "המרחק נמדד מהמצלמה. מעבר לטווח זה המשחק משתמש בצללים המקוריים שלו.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "ברירת המחדל היא 80 יחידות. הגדלת המרחק עשויה להוריד את קצב הפריימים. השינויים יחולו בהפעלה הבאה של המשחק."
 }

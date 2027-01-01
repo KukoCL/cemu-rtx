@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Kan schaduwinstellingen niet opslaan.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nVerhoog de schaduwresolutie om kartelranden te verminderen.\nEen hogere resolutie gebruikt meer videogeheugen.\n\nDit overschrijft de schaduwinstellingen van grafische pakketten."
+  "Enable and override shadow graphics packs": "Grafische pakketten voor schaduwen inschakelen en overschrijven",
+  "Shadow map resolution": "Resolutie van schaduwkaarten",
+  "Shadow filter": "Schaduwfilter",
+  "Shadow draw distance": "Tekenafstand van schaduwen",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Grotere filters verzachten randen. De afstand regelt het vervagen binnen de beschikbare schaduwkaarten. Hogere resoluties gebruiken meer videogeheugen.",
+  "HDR10+ uses the peak brightness reported by the display.": "HDR10+ gebruikt de piekhelderheid die het scherm doorgeeft.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Piekhelderheid niet beschikbaar. HDR10+ gebruikt de handmatige waarde.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (experimenteel)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "PCSS houdt schaduwen scherp bij het contactpunt en maakt ze zachter naarmate de afstand tot het object toeneemt. Dit kan de beeldsnelheid verlagen.",
+  "Ray-traced shadow distance": "Bereik van schaduwen met raytracing",
+  "%d units": "%d eenheden",
+  "Enable ray-traced shadows in Breath of the Wild": "Schaduwen met raytracing inschakelen in Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Vereist Vulkan. Als deze optie is ingeschakeld, heeft ze voorrang op de schaduwinstellingen van grafische pakketten.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "De afstand wordt gemeten vanaf de camera. Buiten dit bereik gebruikt het spel de oorspronkelijke schaduwen.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "De standaardwaarde is 80 eenheden. Een grotere afstand kan de beeldsnelheid verlagen. Wijzigingen gelden de volgende keer dat je het spel start."
 }

@@ -84,5 +84,20 @@
   "Could not save shadow settings.": "Não foi possível salvar as configurações de sombras.",
   "2×": "2×",
   "3×": "3×",
-  "Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs.": "Breath of the Wild (Vulkan)\n\nAumente a resolução dos mapas de sombras para reduzir o serrilhado.\nResoluções maiores usam mais memória de vídeo.\n\nEsta opção substitui os ajustes de sombras dos pacotes gráficos."
+  "Enable and override shadow graphics packs": "Ativar e substituir os pacotes gráficos de sombras",
+  "Shadow map resolution": "Resolução do mapa de sombras",
+  "Shadow filter": "Filtro de sombras",
+  "Shadow draw distance": "Distância de renderização das sombras",
+  "Larger filters soften edges. Distance controls fading within the available shadow maps. Higher resolutions use more GPU memory.": "Filtros maiores suavizam as bordas. A distância ajusta o desaparecimento gradual das sombras nos mapas disponíveis. Resoluções maiores usam mais memória de vídeo.",
+  "HDR10+ uses the peak brightness reported by the display.": "O HDR10+ usa o brilho máximo informado pela tela.",
+  "Display peak unavailable. HDR10+ uses the manual value.": "Brilho máximo indisponível. O HDR10+ usa o valor manual.",
+  "PCF %d×%d": "PCF %d×%d",
+  "PCSS (experimental)": "PCSS (experimental)",
+  "PCSS keeps shadows sharp at contact and softens them farther from the object. It may reduce frame rates.": "O PCSS mantém as sombras nítidas no ponto de contato e as suaviza à medida que se afastam do objeto. Pode reduzir a taxa de quadros.",
+  "Ray-traced shadow distance": "Distância das sombras com traçado de raios",
+  "%d units": "%d unidades",
+  "Enable ray-traced shadows in Breath of the Wild": "Ativar sombras com traçado de raios em Breath of the Wild",
+  "Requires Vulkan. When enabled, this setting overrides shadow graphics packs.": "Requer Vulkan. Quando ativada, esta opção substitui as configurações de sombras dos pacotes gráficos.",
+  "Distance is measured from the camera. Beyond this range, the game uses its original shadows.": "A distância é medida a partir da câmera. Além desse alcance, o jogo usa as sombras originais.",
+  "The default is 80 units. Longer distances may reduce frame rates. Changes apply the next time you start the game.": "O valor padrão é de 80 unidades. Distâncias maiores podem reduzir a taxa de quadros. As alterações serão aplicadas na próxima vez que iniciar o jogo."
 }
