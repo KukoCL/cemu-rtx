@@ -57,6 +57,22 @@ float score(ivec2 q,float dz){
     }
     return cost*.2;
 }
+#if defined(RTX) && !defined(PIXELS) && !defined(LEGACY_FLOW)
+// A subpixel shift can change the nearest texel on a stationary detail.
+// Test the full 2x2 history footprint before trusting a block displacement.
+bool patchMoved(ivec2 origin,float dz){
+    int changed=0;
+    for(int i=0;i<5;i++){
+        ivec2 q=origin+samples[i];
+        vec2 a=old(q), b=old(q+ivec2(1,0)), c=old(q+ivec2(0,1)), d=old(q+1);
+        vec2 lo=min(min(a,b),min(c,d)), hi=max(max(a,b),max(c,d));
+        vec2 v=patchData[i]+vec2(0,dz);
+        vec2 nearest=clamp(v,lo,hi);
+        if(abs(v.x-nearest.x)>.018 || !consistent(v.y,nearest.y)) ++changed;
+    }
+    return changed>=2;
+}
+#endif
 void main(){
     ivec2 id=ivec2(gl_GlobalInvocationID.xy);
 #ifdef PIXELS
@@ -128,8 +144,15 @@ void main(){
                     if(cost<best){ best=cost; choice=a; }
                 }
             }
-            if(best<.55*initial && best<.06 && consistent(c.z,old(choice).y))
+            if(best<.55*initial && best<.06 && consistent(c.z,old(choice).y)){
                 correction=vec2(choice-q);
+#if defined(RTX) && !defined(LEGACY_FLOW)
+                // Only filter residuals at rest or during very slow camera
+                // movement. The pixel pass still exports geometric motion.
+                if(length(c.xy-oldJitter+jitter)<.5 && !patchMoved(p+ivec2(floor(c.xy)),expected))
+                    correction=vec2(0);
+#endif
+            }
         }
     }
 #ifdef RTX

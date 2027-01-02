@@ -6,9 +6,29 @@ Con Vulkan, DLAA o DLSS y el paquete Graphics de BOTW activo, la salida de recon
 
 DLAA trabaja a la resolución de salida. Para Super Resolution se consulta el tamaño óptimo y los límites de NGX. Se prefieren bloques completos y proporción exacta cuando existe un tamaño legal cercano. En Calidad se limita el número de píxeles al recomendado. Ultra Performance usa directamente el tamaño de NGX. Si la proporción no admite alineación, los grupos incompletos se recortan en el shader.
 
+## Estabilidad de los detalles en reposo · 2 de enero de 2027
+
+En DLAA y DLSS Super Resolution, cuando la cámara desplaza un bloque menos de medio píxel de entrada, el shader comprueba si el desplazamiento local propuesto puede deberse al cambio de muestreo entre fotogramas. Para cada una de las cinco muestras del bloque, calcula los intervalos de luminancia y profundidad de los cuatro texeles que rodean su posición proyectada en el fotograma anterior. Solo acepta la corrección si al menos dos muestras quedan fuera de alguno de esos intervalos, con las tolerancias habituales. La reproyección de cámara sigue activa.
+
+En BOTW EU v208 a 5120 × 1440 con una RTX 4080, el controlador aplicó el modelo M. Con FG desactivado se midió la diferencia absoluta media de luminancia entre fotogramas consecutivos en dos recortes fijos de la salida de DLSS antes del HUD. Cada celda muestra el valor anterior y el valor con el filtro en una escala de 0 a 255. Un valor menor indica menos variación temporal en ese recorte.
+
+| Modo | Entrada | Interior del escudo | Contorno izquierdo de Link |
+|---|---|---|---|
+| DLAA | 5120 × 1440 | 0,417 → 0,331 | 0,746 → 0,625 |
+| Quality | 3328 × 936 | 0,425 → 0,232 | 0,602 → 0,335 |
+| Balanced | 2944 × 828 | 0,414 → 0,217 | 0,639 → 0,303 |
+| Performance | 2560 × 720 | 0,469 → 0,202 | 0,641 → 0,304 |
+| Ultra Performance | 1707 × 480 | 0,508 → 0,198 | 0,784 → 0,282 |
+
+La compilación de diagnóstico alternó variantes sin recargar la partida. En Super Resolution se descartaron los primeros 32 fotogramas de cada tramo de 100 y se compararon los 67 pares consecutivos restantes. En DLAA se hicieron dos tramos de 96 fotogramas por variante, con 31 fotogramas de estabilización y 64 pares por tramo. Las zonas de salida se tomaron desde (2516, 888) con 94 × 98 píxeles y desde (2414, 824) con 111 × 198 píxeles.
+
+En una toma de frente, el recorte de los ojos, de 49 × 16 píxeles desde (2535, 788), pasó de 1,194 a 0,861 en DLAA y de 1,031 a 0,653 en Quality. Para excluir el parpadeo de la animación se compararon los primeros 56 pares de cada tramo útil en DLAA y 38 en Quality, equivalentes a siete y dos ciclos Halton respectivamente.
+
+Las secuencias incluyen la animación de reposo en instantes distintos. La medida corresponde a esta escena y no cuantifica la nitidez ni las estelas en movimiento. La captura adicional de color se retiró de Release.
+
 ## Captura de laboratorio
 
-1. Cierra Cemu. En PowerShell configura `$env:CEMU_RTX_DIAGNOSTICS='1'` y `$env:CEMU_RTX_TRACE='1'`. Para simular otra salida puedes añadir `$env:CEMU_RTX_OUTPUT='2560x1440'`. La simulación no cambia el escritorio. Con `$env:CEMU_RTX_LEGACY_FLOW='1'` se omite el refinamiento de bordes durante la captura.
+1. Cierra Cemu. En PowerShell configura `$env:CEMU_RTX_DIAGNOSTICS='1'` y `$env:CEMU_RTX_TRACE='1'`. Para simular otra salida puedes añadir `$env:CEMU_RTX_OUTPUT='2560x1440'`. La simulación no cambia el escritorio. Con `$env:CEMU_RTX_LEGACY_FLOW='1'` se omiten el refinamiento de bordes y la comprobación de estabilidad en reposo durante la captura.
 2. Inicia `bin/Cemu_release.exe` y abre BOTW con RTX. En el punto deseado crea el archivo vacío `bin/portable/dlss-trace.on`. Se guardan hasta 24 fotogramas con historial válido y un máximo de 256 MiB de muestras de movimiento. Deja pasar varios fotogramas antes de cerrar Cemu para completar las lecturas pendientes.
 3. Guarda los archivos `dlss-trace.bin`, `dlss-hud.bin` y `dlss-jitter.tsv` de portable fuera del repositorio. Una nueva captura reutiliza esos nombres. Retira el marcador y cierra la sesión de PowerShell de prueba.
 4. Desde el directorio de captura ejecuta con Python 3 los scripts `tools/lab/dlss_trace.py dlss-trace.bin --scale 16` y `tools/lab/hud.py dlss-hud.bin` usando las rutas de los scripts en el repositorio. No requieren dependencias externas. El primer script crea `dlss-views` y el segundo escribe `hud.png`, `scene.png` y `composed.png` en el directorio actual.
