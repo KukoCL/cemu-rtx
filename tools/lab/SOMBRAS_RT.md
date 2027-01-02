@@ -1,6 +1,6 @@
-# Sombras solares en BOTW · Fase 6
+# Sombras solares en BOTW con trazado de rayos
 
-La opción **RTX → Sombras proyectadas…** está disponible antes de abrir el juego y durante la partida. **Sombras actuales** muestra la ruta en uso. Los ajustes que se guardan se aplican al siguiente inicio de BOTW. Requiere Vulkan para RT. Los mapas siguen disponibles si el dispositivo, la pasada de iluminación o la escena no admiten el trazado.
+La opción **RTX → Sombras proyectadas…** está disponible antes de abrir el juego y durante la partida. **Sombras actuales** muestra la ruta en uso. Los ajustes que se guardan se aplican al siguiente inicio de BOTW. Con RT activo en una pasada solar compatible, solo los rayos producen sombras. Al alcanzar la distancia elegida, la superficie queda a plena luz solar. [Pruebas pendientes en PC](#pruebas-pendientes-en-pc).
 
 | Ajuste | Efecto |
 | --- | --- |
@@ -10,30 +10,61 @@ La opción **RTX → Sombras proyectadas…** está disponible antes de abrir el
 | Calidad | 1, 2 o 4 muestras por píxel con filtro espacial y temporal. La referencia fija de 16 muestras evita ambos filtros. |
 | Distancia | Bajo (80 unidades), Medio (120), Alto (160), Muy alto (240), Ultra (320), Extremo (480) o Máximo (640). Se mide desde la cámara hasta la superficie que recibe la sombra. |
 
-Ambas opciones respetan los paquetes gráficos. En el paquete Graphics, Shadows controla la resolución de los mapas y Shadow Draw Distance ajusta su distancia. En el panel de Cemu, la casilla determina si se solicita Ray Query. Los ajustes antiguos de sombras duras o de radio cero en `botw-shadows.txt` pasan a un radio de 0,27°. Se conservan la activación de RT, la calidad y la distancia. En `v3` se ignora el antiguo indicador de sustitución y se escribe cero al guardar. Se mantienen los campos históricos de escala, filtro y distancia para conservar la compatibilidad.
+BOTW sigue dibujando las pasadas de los mapas. Cemu captura de ellas la geometría y las matrices de luz que necesita para trazar los rayos. Los paquetes gráficos pueden modificar qué geometría llega a la captura. El ajuste del panel limita el alcance de las sombras RT incluso si el paquete permite dibujar mapas más lejos.
+
+Si falta Vulkan, el dispositivo no admite Ray Query o el shader de iluminación resulta incompatible, Cemu conserva la ruta original de mapas y lo indica en **Sombras actuales**. En cambio, si la ruta RT ya está activa y falta la máscara de un fotograma, ese fotograma queda sin sombras solares. Esta modificación se limita a la iluminación solar de BOTW. Se conservan la oclusión ambiental, las sombras pintadas en texturas y las demás fuentes de luz.
+
+Los ajustes antiguos de sombras duras o de radio cero en `botw-shadows.txt` pasan a un radio de 0,27°. Se conservan la activación de RT, la calidad y la distancia. En `v3` se ignora el antiguo indicador de sustitución y se escribe cero al guardar. Se mantienen los campos históricos de escala, filtro y distancia para conservar la compatibilidad.
 
 ## Cómo se genera la sombra
 
-1. **Cobertura y contacto.** Se capturan los vértices ya transformados por el juego mediante Vulkan Transform Feedback. Se reconstruyen en coordenadas relativas a la cámara. El origen y la distancia mínima del rayo dependen de la pendiente y el tamaño del píxel en el mundo. Para estimar la normal, en cada eje se escoge el vecino más próximo en 3D. El shader modifica las cinco comparaciones de T8 en la iluminación solar. En una cascada cercana comprobada permite tanto bloquear como dejar pasar luz. En otra zona toma el menor valor entre mapa y visibilidad RT antes de aplicar la transición. Una máscara ausente deja intactas las comparaciones.
+1. **Cobertura y contacto.** Se capturan los vértices ya transformados por el juego mediante Vulkan Transform Feedback. Se reconstruyen en coordenadas relativas a la cámara. El origen y la distancia mínima del rayo dependen de la pendiente y el tamaño del píxel en el mundo. Para estimar la normal, en cada eje se escoge el vecino más próximo en 3D.
 2. **Penumbra.** El disco usa estratos de área uniforme, ángulo áureo y un desplazamiento por píxel y por fotograma en los modos filtrados. La fracción de rayos libres da la visibilidad. Cada candidato alfa pasa por el recorte de su material. Los volcados calculan además una referencia fija de 32 rayos sobre los mismos receptores, geometría y sol.
 3. **Estabilidad.** Los vectores de DLSS se generan después de la iluminación. Para las sombras se reproyectan la profundidad y las matrices de cámara consecutivas, corrigiendo el desplazamiento subpíxel de ambos fotogramas. Un filtro 3 × 3 usa profundidad, normal, alcance de la penumbra y proximidad del oclusor. El historial, de hasta ocho muestras temporales, se limita al intervalo local. Los cambios de profundidad, normal, oclusión, cámara, proyección, luz, resolución o continuidad reducen o invalidan el historial.
 4. **Alcance.** Los dos niveles cercanos se dividen en mallas rígidas, deformables y con recorte alfa. Por encima de 80 unidades se añaden dos BLAS para el tercer nivel de detalle, con una máscara de instancia independiente. Su contribución entra entre 68 y 80 unidades. La longitud máxima del rayo es el mayor valor entre 100 y la distancia seleccionada.
 5. **Reconstrucción.** Cada fotograma reconstruye las BLAS de todos los grupos con geometría y la TLAS. Se conserva la memoria asignada. La actualización selectiva provocó picos de hasta 402 ms en el trazado incluso con recuentos de triángulos estables. En la prueba de reconstrucción completa con el mismo guardado y mapas al 300 % no se repitieron esos picos.
 6. **Integración.** Se reconoce la iluminación de BOTW y se exige que coincidan las cinco lecturas de T8. La copia instrumentada del shader GLSL 4.20 del paquete Graphics se compila como 4.30 para el búfer de visibilidad. Una incompatibilidad conserva el shader original. El panel distingue mapas, espera de luz, fallos de preparación, desactivación de la sesión y modo RT efectivo.
 
-### Transición entre RT y los mapas
+### Distancia y visibilidad
 
-Cada cascada cercana aporta un peso gradual en el borde de su proyección. En la zona común se usa el mayor de los dos pesos. Así, una superficie que sigue cubierta por una capa completa conserva la sombra RT al salir de la otra. La cobertura regula cuánto puede aclarar un rayo libre una sombra del mapa. Los rayos bloqueados siguen proyectando sombra. La mezcla por distancia se aplica después, en el último 15 % del alcance. En Muy alto va de 204 a 240 unidades y en Máximo de 544 a 640. Ampliar el alcance permite trazar más lejos cuando BOTW proporciona la geometría correspondiente.
+En `BotwShadowRay.glsl.h`, la distancia `d` se mide desde la cámara hasta el punto receptor. Con un límite `D`, la máscara guarda un peso de 7 bits que sigue la curva `1 - smoothstep(0.85 * D, D, d)`. El último 15 % del alcance atenúa la sombra. A partir de `D`, o con profundidad inválida, se omite el trazado, se guarda visibilidad 1 con peso 0 y se descarta el historial del píxel.
 
-En RT suave filtrado, el historial guarda el peso en cuatro bits junto a la edad de la muestra. Si la reproyección corresponde a la misma superficie, el peso puede bajar hasta 2/15 o subir hasta 1/15 por fotograma. Los cortes de cámara y los cambios de superficie descartan esa información. La referencia de 16 muestras y el modo duro solo usan la transición espacial.
+En `BotwShadowLighting.h`, las cinco comparaciones de T8 devuelven `mix(1.0, visibilidadRT, peso)`. La máscara ausente, caducada o fuera de sus límites devuelve 1. La cobertura de las cascadas solo se calcula para diagnóstico. Las capturas con auditoría pueden consultar T8 sin alterar la iluminación.
+
+| Ajuste | Inicio de atenuación | Sin sombra desde |
+| --- | ---: | ---: |
+| Bajo | 68 | 80 |
+| Medio | 102 | 120 |
+| Alto | 136 | 160 |
+| Muy alto | 204 | 240 |
+| Ultra | 272 | 320 |
+| Extremo | 408 | 480 |
+| Máximo | 544 | 640 |
+
+## Pruebas pendientes en PC
+
+En cloud se probaron `shadow_rt.cpp`, `shadows.cpp` y `shadow_shaders.cpp` con GCC 14 y glslang 15.1. Se verificaron los 19 catálogos. Una prueba temporal en Vulkan por software (Mesa llvmpipe) usó un triángulo, rayos libres y bloqueados, un mapa de comparación siempre oscuro y profundidades sintéticas. Pasaron 4.704 comprobaciones de la iluminación, incluidas las siete distancias, las cuatro calidades, los tres radios, la auditoría y las máscaras ausentes o fuera de límites. Los siete informes sintéticos de distancia y las imágenes solares coincidieron con la salida del shader dentro de la precisión de la máscara. Quedan pendientes la compilación de Cemu en Windows, la interfaz y el juego en una GPU real.
+
+- [ ] **Preparación.** Con el árbol de trabajo limpio, ejecutar `git fetch origin`, `git switch rt-only-shadows` y `git submodule update --init --recursive`. Seguir [la compilación de Windows](../../BUILD.md#windows) desde `python tools/rtx.py --prepare`. Abrir directamente `bin/Cemu_release.exe`. Usar Vulkan y una GPU con Ray Query. Guardar una copia de los ajustes y perfiles de control, usar una copia de la partida y pasar temporalmente al teclado.
+- [ ] **Panel.** Reiniciar Cemu en inglés y en español. Verificar que la casilla muestra u oculta radio, calidad, distancia y ayuda sin recortes. Guardar valores distintos, reiniciar BOTW y comprobar que persisten. La ayuda debe indicar que la sombra desaparece al llegar al límite.
+- [ ] **Referencia con mapas.** Con RT desactivado, cargar una zona soleada con árboles, ruinas y sombras visibles a más de 80 unidades. Guardar una captura y anotar cámara, hora, versión de BOTW, paquetes, resolución y modo DLSS. Mantenerlos constantes en la comparación.
+- [ ] **Solo RT.** Activar RT con 80 unidades, 2 muestras y 0,27°. Reiniciar BOTW. Confirmar **Sombras suaves por trazado de rayos** y buscar `RayQuery=true` y `patched=true` en `bin/portable/log.txt`. Acercarse y alejarse de la misma sombra. Debe atenuarse entre 68 y 80, desaparecer sin silueta dura residual y reaparecer al volver. Repetir a 240 y 640 con la tabla de arriba. Aumentar la distancia del paquete Graphics no debe restaurar sombras solares después del límite RT.
+- [ ] **Cobertura y movimiento.** Comprobar con y sin el paquete Graphics, con DLSS desactivado y con DLAA. Comparar 1, 2 y 4 muestras con la referencia de 16 y cambiar el radio hasta 1,10°. Revisar a Link, follaje, estanques y geometría fuera de cámara. Anotar objetos cuya sombra falte, bordes dobles, parpadeos o estelas al girar, teletransportarse y recargar. Revisar `traced` y `unshadowed` en las ventanas de 240 fotogramas. Una máscara ausente puede dejar un fotograma sin sombra.
+- [ ] **Rendimiento en la GPU del PC.** Activar `CEMU_BOTW_SHADOW_PROFILE=1` en una consola nueva sin capturas ni generación de fotogramas. Repetir la misma ruta tras calentar las cachés en `main` y en esta rama, con igual configuración. Guardar los dos registros y comparar FPS base, mediana y percentil 95 de tiempos de GPU. Cerrar la consola después de la prueba.
+- [ ] **Capturas y regreso a mapas.** Seguir [el procedimiento de diagnóstico](#diagnóstico-y-reproducción) para guardar un recorrido de ida y vuelta. Comparar el resultado con la pantalla y guardar el registro. Desactivar RT, reiniciar BOTW y comprobar que vuelve la referencia original.
+- [ ] **Cierre incluso si falla una prueba.** Cerrar Cemu, retirar las variables y teclas de prueba, restaurar los perfiles originales del GamePad y cotejarlos con la copia. Si se deja Cemu abierto, reiniciarlo con los perfiles restaurados.
+
+## Antecedentes de la versión híbrida
+
+Las medidas siguientes corresponden a la versión previa con mapas. Sirven de referencia para comparar en PC.
 
 ### Cobertura comprobada y límites
 
 Se incorporó la malla opaca animada `62c5e9b745d067a5` con el shader de profundidad `2364006f2b86ab25`. De los 264 centros de triángulo de la primera capa, 118 coincidieron con la profundidad visible a menos de 0,10 unidades. La diferencia mediana entre posiciones emparejadas de las dos capas cercanas fue 0,000074 unidades. Se conserva el follaje compatible, también fuera de cámara.
 
-El material del estanque `dfc0022a346d4350 / e4ae31755e21729c` depende de una textura 3D, descarte por trama y alfa adicional. Sigue con el mapa. La malla `a4db7b23fa220b25` es candidata al recorte por alfa con T1. Se comprobó la instrumentación de su shader, aunque la malla no apareció en los tres fotogramas de la última prueba. Se excluyen las uniones de terreno que solapan la superficie. La cobertura depende de las pasadas solares que BOTW emite en cada zona. La validación se hizo en la Meseta de los albores, BOTW EU v208, con Vulkan en una RTX 4080.
+El material del estanque `dfc0022a346d4350 / e4ae31755e21729c` depende de una textura 3D, descarte por trama y alfa adicional. En la versión híbrida lo cubría el mapa. Con RT exclusivo su geometría no proyecta esa sombra. La malla `a4db7b23fa220b25` es candidata al recorte por alfa con T1. Se comprobó la instrumentación de su shader, aunque la malla no apareció en los tres fotogramas de la última prueba. Se excluyen las uniones de terreno que solapan la superficie. La cobertura depende de las pasadas solares que BOTW emite en cada zona. La validación se hizo en la Meseta de los albores, BOTW EU v208, con Vulkan en una RTX 4080.
 
-## Resultados de las pruebas
+### Resultados históricos en BOTW
 
 - **DLAA a 5120 × 1440, 240 unidades, 0,27°, 2 muestras.** En el fotograma 3406 la cámara estaba en (−762,116, 191,342, 1793,284) y la dirección del sol era (0,1880, 0,6607, −0,7267). Se usaron 414 078 posiciones de triángulo en las BLAS, incluidas 300 053 lejanas. Hubo 27 575 coincidencias de caras entre capas y 70 269 impactos sobre caras externas al encuadre. De 252 845 píxeles inspeccionados con comparaciones oscuras en T8, 1 367 dejaron pasar luz a través del follaje y 2 478 mantuvieron el mapa ante visibilidad RT plena sin cobertura confirmada.
 - **Cámara fija, caminata y giro.** El error cuadrático medio con raíz (RMSE) frente a la referencia de 32 rayos pasó de 0,04598 a 0,02659, de 0,01588 a 0,01432 y de 0,01872 a 0,01635 respectivamente. En la penumbra de la toma fija pasó de 0,19418 a 0,11262. Coincidieron 192 de 192 pruebas de geometría y 231 416 de 231 454 comparaciones dirigidas de recorte alfa. Hay discrepancias de precisión cerca del umbral. Los tres fotogramas registraron cero valores inválidos, desbordamientos y dibujos saltados por capacidad.
@@ -43,7 +74,7 @@ El material del estanque `dfc0022a346d4350 / e4ae31755e21729c` depende de una te
 - **Paquetes con RT suave.** Con Ultra (300 %), Very High, DLAA a 5120 × 1440, 240 unidades, 0,27° y dos muestras, el mapa T8 midió 2160 × 2160. Después de cargar la partida, cinco ventanas de 240 fotogramas registraron la máscara RT en todos los fotogramas. Las capturas 3376, 3863 y 4278 mostraron las dos cascadas cercanas completas, pesos intermedios de cobertura y cero desbordamientos. El recorrido incluyó las ruinas con un ángulo distinto al del vídeo.
 - **Interfaz.** Tras retirar la casilla, se probaron mapas, RT duro y suave, radio cero y persistencia al reiniciar en inglés y español. Los catálogos de Lab cubren los 19 idiomas. Las partidas de prueba se ejecutaron sobre una copia de MLC con perfiles de teclado temporales.
 
-## Rendimiento histórico
+### Rendimiento histórico
 
 Las filas marcadas como selectivas corresponden a la implementación anterior. Las mediciones usan un Ryzen 7 7800X3D y una RTX 4080, salida de 5120 × 1440, generación de fotogramas y sincronización vertical desactivadas. Son intervalos breves de la misma partida tras calentar las cachés. La hora del registro se mide desde el inicio de la sesión. La dirección solar y la cámara de cada volcado quedan en sus filas `L` y `C`. El reloj del juego y el viento siguen avanzando. Los resultados varían entre arranques.
 
@@ -80,17 +111,27 @@ Desde la raíz del repositorio de Cemu, iniciar `bin/Cemu_release.exe` directame
 | `CEMU_RTX_BENCH=1` y `CEMU_RTX_PRESENT=Off` | Contador de FPS base y generación de fotogramas apagada. |
 | `CEMU_BOTW_SHADOW_RT=0` | Desactiva los rayos solo en esa sesión. |
 | `CEMU_BOTW_SHADOW_CAPTURE=1` | Habilita el disparador `portable/shadow-capture.on`. Al consumirlo se escribe un par `.tsv` y `.bin` en `portable/shadow-captures/`. |
-| `CEMU_BOTW_SHADOW_RT=only` | Con captura habilitada, aísla la visibilidad RT de T8 en la iluminación principal. |
 
-Ejemplos en PowerShell. Para `--distance` usar una secuencia híbrida. Para `--stability` usar una secuencia suave con cámara fija y sin jitter. Los análisis de capturas requieren NumPy y Pillow. El análisis de registros solo requiere Python.
+En una consola PowerShell nueva, desde la raíz del repositorio, iniciar una sesión con RT activo. Ya en la partida, crear el disparador una vez por captura y esperar a que Cemu lo consuma antes de repetir. Cada serie debe usar la misma distancia. El antiguo valor `CEMU_BOTW_SHADOW_RT=only` ya no hace falta.
 
 ```powershell
-$files = (Get-ChildItem ./bin/portable/shadow-captures/*.tsv | Sort-Object Name).FullName
+$inicio = Get-Date
+$env:CEMU_BOTW_SHADOW_CAPTURE = "1"
+Start-Process ./bin/Cemu_release.exe
+# Repetir esta línea en varios puntos del recorrido
+New-Item -ItemType File -Path ./bin/portable/shadow-capture.on
+```
+
+Tras cerrar Cemu, analizar los archivos de la sesión. Se requieren NumPy y Pillow. Para `--distance` usar una serie en movimiento con receptores a ambos lados del límite. Comprobar que `transition` y `outside` tienen muestras, que el error máximo no supera 1/127 y que se observan cruces en ambos sentidos. La imagen `*-solar.png` reconstruye la visibilidad RT con la atenuación, donde el blanco representa plena luz. Compararla con la captura de pantalla del juego para verificar la composición final. La imagen `*-visibility.png` conserva la salida del filtro antes de atenuar.
+
+```powershell
+Remove-Item Env:CEMU_BOTW_SHADOW_CAPTURE
+$files = (Get-ChildItem ./bin/portable/shadow-captures/*.tsv | Where-Object LastWriteTime -ge $inicio | Sort-Object Name).FullName
 python tests/rtx/shadow_capture.py --out build/check --rays 32 $files
 python tests/rtx/shadow_coverage.py --out build/check $files
 python tests/rtx/shadow_capture.py --out build/check --distance $files
-python tests/rtx/shadow_capture.py --out build/check --stability $files
-python tests/rtx/shadow_profile.py --start 31 --end 37 ./bin/portable/log.txt
 ```
 
-Para seguir una malla en `shadow_coverage.py`, pasar `--track` y su identificador de la columna 13 de las filas `D` de esa sesión. Las pruebas de configuración, clasificación y sustitución de las lecturas de T8 están en `tests/rtx/shadow_rt.cpp`. `tests/rtx/shadow_shaders.cpp` compila las ocho variantes solares, la reconstrucción y el filtro con glslang.
+Para medir estabilidad, preparar una serie aparte con cámara fija, sin jitter y con sombras filtradas. Ejecutar `python tests/rtx/shadow_capture.py --out build/check --stability $files` solo con esa serie. El análisis de registros con `shadow_profile.py` requiere activar `CEMU_BOTW_SHADOW_PROFILE=1` antes de iniciar la sesión. Por ejemplo, `python tests/rtx/shadow_profile.py --start 31 --end 37 ./bin/portable/log.txt` analiza seis segundos.
+
+Para seguir una malla en `shadow_coverage.py`, pasar `--track` y su identificador de la columna 13 de las filas `D` de esa sesión. Las pruebas de configuración, clasificación y sustitución de las lecturas de T8 están en `tests/rtx/shadow_rt.cpp`. `tests/rtx/shadow_shaders.cpp` compila las ocho variantes solares, la reconstrucción, el filtro y las variantes de iluminación GLSL 4.20 y 4.30 con glslang. También comprueba en SPIR-V que las comparaciones de T8 solo estén presentes en la variante de auditoría.

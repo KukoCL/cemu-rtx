@@ -18,9 +18,9 @@ namespace BotwShadows
 		case Status::Vulkan: return _("Shadow maps (Vulkan required)");
 		case Status::Unsupported: return _("Shadow maps (Ray Query unavailable)");
 		case Status::Disabled: return _("Shadow maps (RT disabled for this session)");
-		case Status::Waiting: return _("Shadow maps (waiting for sunlight)");
+		case Status::Waiting: return _("Waiting for sunlight");
 		case Status::Shader: return _("Shadow maps (incompatible lighting shader)");
-		case Status::Scene: return _("Shadow maps (scene unavailable)");
+		case Status::Scene: return _("No sun shadows (scene unavailable)");
 		default: return _("Breath of the Wild is not running.");
 		}
 	}
@@ -94,7 +94,7 @@ namespace BotwShadows
 				int index = distance->Append(wxString::Format(distanceLabels[i], RayDistances[i]));
 				if (RayDistances[i] == settings.rayDistance) distance->SetSelection(index);
 			}
-			auto* hint = info(_("Beyond this distance from the camera, the game uses shadow maps. Active graphics packs still apply."));
+			auto* hint = info(_("Sun shadows fade out completely at the selected distance from the camera."));
 			info(_("Requires Vulkan. Changes apply the next time you start Breath of the Wild."));
 			body->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxTOP, gap);
 			FindWindow(wxID_OK)->SetLabel(_("Save"));

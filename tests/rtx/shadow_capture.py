@@ -273,20 +273,23 @@ def inspect(f, output, yaw):
 
 
 def report_visibility(f, output):
-    """Use same-frame disk references. Exclude sky and fallback pixels."""
+    """Keep the denoiser comparison separate from the distance fade."""
     final, raw, ref = [(f.visibility >> shift & 255).astype(np.uint8) for shift in (0, 16, 24)]
-    active = ((f.visibility >> 8 & 127) > 0) & (f.depth > 0) & (f.depth < 1)
+    weight = (f.visibility >> 8 & 127).astype(np.float32) / 127
+    active = (weight > 0) & (f.depth > 0) & (f.depth < 1)
+    # Reconstruct the RT-only lighting input, including the fade to full light.
+    solar = np.rint(255 - (255 - final) * weight).astype(np.uint8)
     trusted = ((f.visibility & 32768) != 0) & active
     gaps = trusted & f.rejected & (f.face < 0)
     dark = f.native == 1
     if f.native.any():
         restored = gaps & dark & (final > 127)
-        preserved = ~trusted & dark & (final == 255)
-        print(f'T8 dark={dark.sum()} illuminated holes={restored.sum()} native fallback={preserved.sum()}')
+        print(f'T8 dark={dark.sum()} illuminated holes={restored.sum()} '
+              f'dark taps outside RT range={(dark & (weight == 0)).sum()}')
         Image.fromarray((restored * 255).astype('uint8')).save(output / f'{f.number}-holes.png')
     print(f'range={f.limit} samples={f.spp} radius={f.radius/100} complete={f.complete} '
           f'trusted={trusted.sum()} clear alpha holes={gaps.sum()} far hits={(f.face >= f.near_count).sum()}')
-    for name, img in [('visibility', final), ('raw', raw), ('reference', ref)]:
+    for name, img in [('visibility', final), ('solar', solar), ('raw', raw), ('reference', ref)]:
         Image.fromarray(img).save(output / f'{f.number}-{name}.png')
     if f.radius == 0:
         assert np.array_equal(raw, final) and np.array_equal(raw, ref)
@@ -417,13 +420,13 @@ def check_sun(a, b, rect, samples):
 
 
 def distance_fade(paths):
-    """Compare hybrid GPU blend weights with camera distances and count bidirectional crossings."""
+    """Compare the RT fade with camera distances and count bidirectional crossings."""
     previous = None
     entering = leaving = 0
     for path in paths:
         frame = Frame(path)
         if frame.visibility is None or frame.depth is None:
-            raise ValueError('Distance checks need hybrid captures with depth')
+            raise ValueError('Distance checks need RT captures with depth')
         weight = (frame.visibility >> 8 & 127).astype(int)
         y, x = np.mgrid[:frame.h:3, :frame.w:3].reshape(2, -1)
         d = frame.depth[y, x]
@@ -438,8 +441,11 @@ def distance_fade(paths):
         expected = np.rint(127*t*t*(3-2*t))
         error = np.abs(expected-weight[y, x])
         transition = (expected > 0) & (expected < 127)
-        print(f'range={frame.limit} tested={len(x)} transition={transition.sum()} max error={error.max():.0f}/127')
-        assert error.max() <= 1, 'Unexpected distance fade. Check for RT-only diagnostic mode.'
+        outside = dist >= frame.limit
+        print(f'range={frame.limit} tested={len(x)} transition={transition.sum()} '
+              f'outside={outside.sum()} max error={error.max():.0f}/127')
+        assert error.max() <= 1, 'Unexpected RT distance fade'
+        assert not weight[y[outside], x[outside]].any(), 'RT shadow past the selected distance'
         if previous is not None:
             points, prior, limit = previous
             assert frame.limit == limit
@@ -500,7 +506,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--yaw', type=float, default=42)
     parser.add_argument('--stability', action='store_true', help='measure a fixed-camera sequence without DLSS jitter')
-    parser.add_argument('--distance', action='store_true', help='verify hybrid fade in a moving-camera sequence')
+    parser.add_argument('--distance', action='store_true', help='verify the RT fade and cutoff in a moving-camera sequence')
     parser.add_argument('--viewer', action='store_true', help='also write an interactive local 3D view of the near cascade')
     parser.add_argument('--rays', type=int, default=0, help='check up to N rays per hit or miss category against CPU intersections')
     parser.add_argument('--sun-region', type=int, nargs=4, metavar=('X', 'Y', 'W', 'H'),

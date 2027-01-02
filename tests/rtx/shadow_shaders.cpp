@@ -1,17 +1,23 @@
-// Compile every compute variant with the same Vulkan/SPIR-V targets as Cemu.
+// Compile the compute and lighting variants with Cemu's Vulkan/SPIR-V targets.
+#include "Cafe/HW/Latte/Renderer/Vulkan/BotwShadowLighting.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/BotwShadowRay.glsl.h"
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
+#include <glslang/SPIRV/spirv.hpp>
 #include <cstdio>
 #include <string>
 
-static bool check(const std::string& source, bool ray = false)
+enum class Variant { Compute, Ray, Lighting, Audit };
+
+static bool check(const std::string& source, Variant variant = Variant::Compute)
 {
-	glslang::TShader shader(EShLangCompute);
+	const bool ray = variant == Variant::Ray;
+	const auto stage = variant == Variant::Lighting || variant == Variant::Audit ? EShLangFragment : EShLangCompute;
+	glslang::TShader shader(stage);
 	const char* code = source.c_str();
 	shader.setStrings(&code, 1);
-	shader.setEnvInput(glslang::EShSourceGlsl, EShLangCompute, glslang::EShClientVulkan, 100);
+	shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 100);
 	shader.setEnvClient(glslang::EShClientVulkan, ray ? glslang::EShTargetVulkan_1_2 : glslang::EShTargetVulkan_1_1);
 	shader.setEnvTarget(glslang::EShTargetSpv, ray ? glslang::EShTargetSpv_1_4 : glslang::EShTargetSpv_1_3);
 	auto flags = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
@@ -23,7 +29,19 @@ static bool check(const std::string& source, bool ray = false)
 		return false;
 	}
 	std::vector<unsigned> words;
-	glslang::GlslangToSpv(*program.getIntermediate(EShLangCompute), words);
+	glslang::GlslangToSpv(*program.getIntermediate(stage), words);
+	if (stage == EShLangFragment)
+	{
+		// Skip the five-word SPIR-V header. Only the audit may sample T8.
+		bool samplesMap = false;
+		for (size_t i = 5; i < words.size(); i += words[i] >> spv::WordCountShift)
+			samplesMap |= (words[i] & spv::OpCodeMask) == spv::OpImageSampleDrefImplicitLod;
+		if (samplesMap != (variant == Variant::Audit))
+		{
+			std::fprintf(stderr, "Unexpected T8 sampling in solar lighting (audit=%d)\n", variant == Variant::Audit);
+			return false;
+		}
+	}
 	return !words.empty();
 }
 
@@ -39,7 +57,17 @@ int main()
 		if (variant & 2) source.insert(pos, "#define FILTER\n");
 		if (variant & 4) source.insert(pos, "#define CAPTURE\n");
 		if ((variant & 5) == 5) source.insert(pos, "#define MATERIAL_PROBES\n");
-		ok &= check(source, true);
+		ok &= check(source, Variant::Ray);
+	}
+	for (bool audit : {false, true})
+	for (const char* version : {"#version 420\n", "#version 430\n"})
+	{
+		std::string source = version;
+		source += "layout(set=1, binding=8) uniform sampler2DArrayShadow textureUnitPS8;\n"
+			"layout(location=0) out float light;\nvoid main() { light = 0.0;\n";
+		for (int i = 0; i < 5; ++i) source += "light += 0.2 * texture(textureUnitPS8, vec4(0));\n";
+		source += "}";
+		ok &= BotwShadowRT::patchLighting(source, audit) && check(source, audit ? Variant::Audit : Variant::Lighting);
 	}
 	glslang::FinalizeProcess();
 	return ok ? 0 : 1;

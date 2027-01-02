@@ -9,7 +9,7 @@ namespace BotwShadowRT
 {
 	inline bool feedback{}, diagnostics{}, tracing{}, profile{};
 	inline VkDescriptorSetLayout visibilityLayout{};
-	inline bool onlyRays{}, cutouts{}, auditMaps{};
+	inline bool cutouts{}, auditMaps{};
 	// Keep separate budgets so a forest cannot evict the animated meshes.
 	enum Group : uint32 { Rigid, Deformed, Cutout, FarOpaque, FarCutout, GroupCount };
 	// Refit can cause severe traversal stalls even with unchanged draw counts.
@@ -100,7 +100,7 @@ namespace BotwShadowRT
 	}
 
 	// T0 uses Sem8.xy, vertex opacity and strict >. The other supported
-	// programs use Sem0.xy and >=. Volume/dither discards stay native.
+	// programs use Sem0.xy and >=. Volume/dither discards are excluded from RT.
 	inline int alphaUnit(uint64 ps)
 	{
 		switch (ps)
@@ -134,64 +134,6 @@ namespace BotwShadowRT
 	inline bool candidate(uint64 vs)
 	{
 		return opaque(vs) || (cutouts && hasUV(vs)) || (diagnostics && inspectOnly(vs));
-	}
-
-	// The lighting pass uses four taps and one transition to another cascade.
-	// Substitute visibility at those five sites, never multiply finished lighting.
-	inline bool patchLighting(std::string& source)
-	{
-		constexpr std::string_view sample = "texture(textureUnitPS8, ";
-		auto main = source.find("void main()");
-		if (main == std::string::npos || source.find("sampler2DArrayShadow textureUnitPS8;") == std::string::npos)
-			return false;
-		std::string patched = source;
-		auto pos = main;
-		for (int i = 0; i < 5; ++i)
-		{
-			pos = patched.find(sample, pos);
-			if (pos == std::string::npos) return false;
-			patched.replace(pos, sample.size(), "labSolarVisibility(");
-		}
-		if (patched.find(sample, pos) != std::string::npos) return false;
-		// BOTW Graphics ships this pass as GLSL 4.20. A storage block
-		// needs 4.30. Change only the instrumented copy of that shader.
-		const auto version = patched.find("#version 420");
-		if (version < main) patched.replace(version, 12, "#version 430");
-		std::string helper = R"glsl(
-#ifdef AUDIT_MAPS
-layout(set=2, binding=1, std430) buffer SolarAudit { uint audit[]; };
-#endif
-layout(set=2, binding=0, std430) readonly buffer SolarMask { uint solar[]; };
-layout(push_constant) uniform SolarSize { uvec4 resolution; };
-float labSolarVisibility(vec4 coord)
-{
-	// Take the implicit-derivative sample before divergent per-pixel branches.
-	float nativeVisibility = texture(textureUnitPS8, coord);
-	if (resolution.x != 0u) {
-		uvec2 p = uvec2(gl_FragCoord.xy * vec2(resolution.xy) / vec2(resolution.z & 0x7fffffffu,resolution.w));
-		if (all(lessThan(p, resolution.xy))) {
-#ifdef AUDIT_MAPS
-			// Record the actual five T8 comparisons before replacement.
-			if ((resolution.z & 0x80000000u) != 0u)
-				atomicOr(audit[p.y * resolution.x + p.x], nativeVisibility < .5 ? 0x40000000u : 0x80000000u);
-#endif
-			uint value = solar[p.y * resolution.x + p.x];
-			float visibility = float(value & 255u) / 255.0;
-			float fade = float((value >> 8) & 127u) / 127.0;
-			// Keep ray hits even at the edge of the captured geometry. Only
-			// the ability of a miss to remove a map shadow needs to fade.
-			float coverage = float((value >> 16) & 127u) / 127.0;
-			float hybrid = mix(min(nativeVisibility, visibility), visibility, coverage);
-			return mix(nativeVisibility, hybrid, fade);
-		}
-	}
-	return nativeVisibility;
-}
-)glsl";
-		if (auditMaps) helper.insert(0, "#define AUDIT_MAPS\n");
-		patched.insert(main, helper);
-		source.swap(patched);
-		return true;
 	}
 
 	inline bool instrument(std::string& source, uint64 vs = 0)
@@ -245,7 +187,7 @@ float labSolarVisibility(vec4 coord)
 
 		void enable(VkPhysicalDevice gpu, uint64 title, const VkQueueFamilyProperties& family, VkDeviceCreateInfo& info, std::vector<const char*>& extensions)
 		{
-			feedback = tracing = diagnostics = cutouts = onlyRays = profile = auditMaps = false;
+			feedback = tracing = diagnostics = cutouts = profile = auditMaps = false;
 			if (!BotwRtxMode::IsBotw(title))
 				return;
 			const auto flag = std::getenv("CEMU_BOTW_SHADOW_CAPTURE");
@@ -296,7 +238,6 @@ float labSolarVisibility(vec4 coord)
 			const bool uvFeedback = limits.maxTransformFeedbackBuffers >= 2 && limits.maxTransformFeedbackStreamDataSize >= 48 &&
 				limits.maxTransformFeedbackBufferDataSize >= 32 && limits.maxTransformFeedbackBufferDataStride >= 32;
 			cutouts = diagnostics && uvFeedback;
-			onlyRays = diagnostics && mode && std::string_view(mode) == "only";
 			constexpr const char* required[] = { VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
 				VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME };
 			VkFormatProperties positions{};
@@ -373,8 +314,8 @@ float labSolarVisibility(vec4 coord)
 		tracing = tracing && feedback && getAddress && getASAddress && createAS && destroyAS && getSizes && buildAS && createVisibility(r);
 		feedback = feedback && (tracing || diagnostics);
 		if (tracing) BotwShadows::status = BotwShadows::Status::Waiting;
-		cemuLog_log(LogType::Force, "BOTW shadow geometry: XFB={} capture={} RayQuery={} only={} alpha={} audit={}",
-			feedback, diagnostics, tracing, onlyRays, cutouts, auditMaps);
+		cemuLog_log(LogType::Force, "BOTW shadow geometry: XFB={} capture={} RayQuery={} alpha={} audit={}",
+			feedback, diagnostics, tracing, cutouts, auditMaps);
 	}
 	void shutdown();
 }

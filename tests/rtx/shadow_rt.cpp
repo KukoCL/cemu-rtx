@@ -1,5 +1,6 @@
 #include "Common/precompiled.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/BotwShadowDevice.h"
+#include "Cafe/HW/Latte/Renderer/Vulkan/BotwShadowLighting.h"
 #include <cassert>
 #include <sstream>
 
@@ -122,6 +123,7 @@ int main()
 	}
 
 	const std::string sampler = "uniform sampler2DArrayShadow textureUnitPS8;\n";
+	for (bool audit : {false, true})
 	for (int taps : {4, 5, 6})
 	for (const char* version : {"", "#version 420\n", "#version 430\n"})
 	{
@@ -129,17 +131,17 @@ int main()
 		for (int i = 0; i < taps; ++i) source += "texture(textureUnitPS8, vec4(0));\n";
 		source += "}";
 		const auto original = source;
-		assert(patchLighting(source) == (taps == 5));
+		assert(patchLighting(source, audit) == (taps == 5));
 		if (taps != 5) assert(source == original);
 		else
 		{
 			assert(source.find("#version 420") == std::string::npos);
-			assert(source.find("texture(textureUnitPS8, coord)") != std::string::npos);
 			assert(source.find("texture(textureUnitPS8, vec4") == std::string::npos);
-			assert(source.find("mix(min(nativeVisibility, visibility), visibility, coverage)") != std::string::npos);
-			assert(source.find("return mix(nativeVisibility, hybrid, fade)") != std::string::npos);
-			assert(source.find("return nativeVisibility") != std::string::npos);
-			assert(!patchLighting(source));
+			assert(source.find("if (resolution.x == 0u) return 1.0;") != std::string::npos);
+			assert(source.find("if (any(greaterThanEqual(p, resolution.xy))) return 1.0;") != std::string::npos);
+			assert(source.find("return mix(1.0, visibility, fade);") != std::string::npos);
+			assert(source.find("nativeVisibility") == std::string::npos);
+			assert(!patchLighting(source, audit));
 		}
 	}
 }

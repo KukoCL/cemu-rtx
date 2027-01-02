@@ -279,8 +279,8 @@ namespace BotwShadowRT
 			const auto* reg = LatteGPUState.contextRegister + mmSQ_VTX_UNIFORM_BLOCK_START + 7;
 			const bool wanted = layer < 2 || BotwShadows::active.farCascade();
 			if (!dump && !wanted) return false;
-			// Do not promote a clear ray to lit if the rasterizer drew a
-			// caster we could not capture, including the pond's 3D discard.
+			// Track uncaptured casters for diagnostics, including the pond's
+			// 3D discard. Coverage no longer controls solar visibility.
 			// Terrain stitching and the depth clear are not solid casters.
 			const bool probe = inspectOnly(vs);
 			struct Coverage
@@ -332,7 +332,7 @@ namespace BotwShadowRT
 				(alphaGroup(group) && capacity > (maxUV - reservedUV) / stride))
 			{
 				if (!skipped && !dump && diagnostics && frame % 120 == 0)
-					cemuLog_log(LogType::Force, "BOTW RayQuery capacity reached, falling back for remaining draws");
+					cemuLog_log(LogType::Force, "BOTW RayQuery capacity reached, skipping remaining draws");
 				++skipped;
 				return false;
 			}

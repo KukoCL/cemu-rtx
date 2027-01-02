@@ -1,5 +1,6 @@
 #include "config/BotwRtxMode.h"
 #include "BotwShadowDevice.h"
+#include "BotwShadowLighting.h"
 #include "BotwWater.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
@@ -219,7 +220,7 @@ RendererShaderVk::RendererShaderVk(ShaderType type, uint64 baseHash, uint64 auxH
 		}
 		if (solarPass && BotwShadowRT::tracing)
 		{
-			usesShadowMask = BotwShadowRT::patchLighting(m_glslCode);
+			usesShadowMask = BotwShadowRT::patchLighting(m_glslCode, BotwShadowRT::auditMaps);
 			cemuLog_log(LogType::Force, "BOTW solar visibility {:016x} patched={}", baseHash, usesShadowMask);
 		}
 		if (capturesShadowClip || usesShadowMask)

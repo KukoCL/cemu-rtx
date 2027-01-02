@@ -169,8 +169,8 @@ vec2 octEncode(vec3 v) {
     v /= dot(abs(v),vec3(1));
     return v.z>=0. ? v.xy : (1.-abs(v.yx))*mix(vec2(-1),vec2(1),greaterThanEqual(v.xy,vec2(0)));
 }
-// Feather inside the old validity bounds. Overlap between layers must not
-// reduce coverage when the receiver leaves just one of them.
+#ifdef CAPTURE
+// Report geometry coverage in captures without weighting the ray result.
 float coverageAt(vec3 point) {
     float weight=0.;
     for (uint i=0u;i<2u;++i) {
@@ -183,6 +183,7 @@ float coverageAt(vec3 point) {
     }
     return weight;
 }
+#endif
 float noise(ivec2 p) {
     // Interleaved gradient noise with a low-discrepancy temporal shift.
     return fract(52.9829189*fract(dot(vec2(p),vec2(.06711056,.00583715))));
@@ -231,12 +232,11 @@ void main() {
         diagnostic[size.x*size.y]=bits;
     }
 #endif
-    bool solo = sun.w>.5;
     float d = texelFetch(depthMap,p,0).x;
     vec3 point = receiver(p,size,d);
     float dist = length(point);
     if (!(d>0. && d<1. && dist<viewport.w)) {
-        storeSample(idx,1.,solo?1.:0.,solo?1.:0.,false,vec3(0,0,1),0.,1.,1.);
+        storeSample(idx,1.,0.,0.,false,vec3(0,0,1),0.,1.,1.);
         return;
     }
     vec3 dx=tangent(p,ivec2(1,0),size,point), dy=tangent(p,ivec2(0,1),size,point);
@@ -250,12 +250,11 @@ void main() {
     float bias=clamp(.002+.22*footprint+.005*slope,.003,.024);
     float start=valid ? clamp(.004+.45*footprint+.004*slope,.006,.04) : .035;
     vec3 origin=point+n*(valid?bias:0.);
-    // Transition to the distant LOD over 12 units. Far misses are never
-    // allowed to erase a shadow from an unrepresented material.
+    // Transition to the distant LOD over 12 units.
     float farMix = disk.w>0. ? smoothstep(68.,80.,dist) : 0.;
     uint mask=farMix==1.?3u:1u;
-    float fade=solo?1.:1.-smoothstep(.85*viewport.w,viewport.w,dist);
-    float coverage=solo ? 1. : (valid ? coverageAt(point)*(1.-smoothstep(.75*limit,limit,footprint)) : 0.);
+    // Fade to full light over the final 15% of the configured camera range.
+    float fade=1.-smoothstep(.85*viewport.w,viewport.w,dist);
     float blocker=0.;
     float sum=0.;
     vec3 u=normalize(cross(sun.xyz,abs(sun.y)<.95?vec3(0,1,0):vec3(1,0,0)));
@@ -279,8 +278,10 @@ void main() {
     }
     float vis=sum/float(params.w);
     float ref=vis;
+    float coverage=0.;
 #ifdef CAPTURE
     if (test!=0u) {
+        if (valid) coverage=coverageAt(point)*(1.-smoothstep(.75*limit,limit,footprint));
         float t;
         uint center=traceSun(origin,sun.xyz,start,disk.y,farMix>0.?3u:1u,t);
         diagnostic[idx]=center | ((center&1u)==0u && coverage>0.?2u:0u)
@@ -297,7 +298,7 @@ void main() {
         }
     }
 #endif
-    storeSample(idx,vis,fade,coverage,valid && !solo,n,blocker,ref,valid?footprint:1.);
+    storeSample(idx,vis,fade,coverage,valid,n,blocker,ref,valid?footprint:1.);
 }
 )glsl";
 
@@ -350,7 +351,7 @@ void main() {
     float lo=vis, hi=vis, sum=vis, weights=1.;
     float mixedTaps=0.;
     float span=float((current.y>>24)&127u)/127.;
-    // Respect depth breaks, surface orientation, and the native fallback.
+    // Respect depth breaks, surface orientation and the RT range.
     // A nearby blocker needs a much narrower kernel than a distant leaf.
     float contact=feature.z>0. ? 1.-smoothstep(.015,.055,feature.z) : 0.;
     for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
@@ -380,7 +381,6 @@ void main() {
     uncertainty*=mix(.20,1.,smoothstep(.1,.95,span));
     float filtered=mix(vis,sum/weights,mix(.015,.84,uncertainty));
     float age=1.;
-    float coverage=float((current.x>>16)&127u)/127.;
     vec4 h=toPrevious*c;
     vec2 pixel=(h.xy/h.w*vec2(1,viewport.z)+1.)*.5*vec2(size)+jitter.zw;
     if (viewport.w>0. && h.w>0. && all(greaterThanEqual(pixel,vec2(0))) && all(lessThan(pixel,vec2(size)))) {
@@ -388,14 +388,8 @@ void main() {
         uvec2 previous=old[q.y*size.x+q.x];
         vec2 prior=unpackHalf2x16(previous.x);
         vec4 f=unpackUnorm4x8(previous.y);
-        // Split the existing history byte between age (1..8) and coverage.
-        // Reproject the weight, never an old shadow onto newly visible geometry.
-        float oldAge=float((previous.y>>24)&15u);
+        float oldAge=float(previous.y>>24);
         bool sameSurface=oldAge>0. && abs(prior.x-h.w*z)<max(.012,.004*z) && dot(n,normal(f.xy))>.90;
-        if (sameSurface && (current.x&32768u)!=0u) {
-            float previousCoverage=float(previous.y>>28)/15.;
-            coverage=clamp(coverage,previousCoverage-2./15.,previousCoverage+1./15.);
-        }
         bool sameCaster=feature.z==0. || f.z==0. || abs(feature.z-f.z)<.035;
         if (sameSurface && sameCaster && prior.y>=lo-.05 && prior.y<=hi+.05) {
             age=min(oldAge+1.,8.);
@@ -405,8 +399,7 @@ void main() {
             filtered=mix(filtered,clamp(prior.y,lo,hi),weight);
         }
     }
-    uint metaBits=uint(age) | (uint(round(coverage*15.))<<4);
-    nextSample[k]=uvec2(packHalf2x16(vec2(z,filtered)),(current.y&0xffffffu) | (metaBits<<24));
-    result[k]=(current.x&~0x007f00ffu) | (uint(round(coverage*127.))<<16) | uint(round(filtered*255.));
+    nextSample[k]=uvec2(packHalf2x16(vec2(z,filtered)),(current.y&0xffffffu) | (uint(age)<<24));
+    result[k]=(current.x&~255u) | uint(round(filtered*255.));
 }
 )glsl";

@@ -98,7 +98,7 @@ struct RayScene
 	VkPipelineLayout pipelineLayout{};
 	VkPipeline unpack{}, solar{}, filter{};
 	uint64 loggedFrame = ~0ull;
-	uint32 observedFrames{}, nativeFrames{};
+	uint32 observedFrames{}, unshadowedFrames{};
 	uint64 last = ~0ull;
 	uint32 dimensions[4]{};
 	uint32 probeCount{};
@@ -118,7 +118,7 @@ struct RayScene
 			if (!b->allocate(r, area * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false))
 			{
 				history.release(device);
-				cemuLog_log(LogType::Force, "BOTW RayQuery history allocation failed, keeping native maps");
+				cemuLog_log(LogType::Force, "BOTW RayQuery history allocation failed, skipping solar shadows");
 				failed = true;
 				ready = false;
 				return false;
@@ -281,7 +281,7 @@ struct RayScene
 		{
 			ready = init(r);
 			failed = !ready;
-			if (failed) cemuLog_log(LogType::Force, "BOTW RayQuery unavailable, keeping native maps");
+			if (failed) cemuLog_log(LogType::Force, "BOTW RayQuery unavailable, skipping solar shadows");
 		}
 		return ready;
 	}
@@ -384,7 +384,7 @@ struct RayScene
 		uint32 dest[GroupCount];
 		std::copy_n(first, GroupCount, dest);
 		FrameData data{};
-		for (uint32 i=0; i<2; ++i)
+		for (uint32 i = 0; test && i < 2; ++i)
 		{
 			auto light = lights[i].vp * glm::inverse(relative);
 			if (lights[i].halfZ) // convert [0,w] to [-w,w] for the coverage test
@@ -441,7 +441,7 @@ struct RayScene
 		// Projection row 2 has negative Z scale. Moving along +view[2]
 		// reduces depth in cascade zero, towards the light.
 		Camera camera{glm::mat4(relative * glm::inverse(BotwMotion::vp)), BotwMotion::viewport,
-			glm::vec4(lights[0].axis, onlyRays ? 1.f : 0.f), jitter, probeCount, uint32(test), starts};
+			glm::vec4(lights[0].axis, 0.f), jitter, probeCount, uint32(test), starts};
 		camera.viewport.w = float(settings.rayDistance);
 		static_assert(sizeof(camera) == 128);
 		vkCmdBindPipeline(cmd, point, solar);
@@ -496,12 +496,12 @@ struct RayScene
 		if (ready && loggedFrame != frame)
 		{
 			loggedFrame = frame;
-			nativeFrames += !valid;
+			unshadowedFrames += !valid;
 			if (++observedFrames == 240)
 			{
-				cemuLog_log(LogType::Force, "BOTW solar mask over 240 frames: traced={} native={}",
-					observedFrames - nativeFrames, nativeFrames);
-				observedFrames = nativeFrames = 0;
+				cemuLog_log(LogType::Force, "BOTW solar mask over 240 frames: traced={} unshadowed={}",
+					observedFrames - unshadowedFrames, unshadowedFrames);
+				observedFrames = unshadowedFrames = 0;
 			}
 		}
 		const uint32 disabled[4]{};
@@ -513,7 +513,7 @@ struct RayScene
 inline RayScene scene;
 
 // Provision a valid fallback binding before the lighting shader can be
-// compiled. Zero push constants leave the original comparison intact.
+// compiled. Zero push constants make the patched pass fully lit.
 bool createVisibility(VulkanRenderer& r)
 {
 	auto d = r.GetLogicalDevice();
