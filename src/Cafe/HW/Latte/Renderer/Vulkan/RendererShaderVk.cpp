@@ -1,5 +1,6 @@
 #include "config/BotwRtxMode.h"
 #include "BotwShadowDevice.h"
+#include "BotwWater.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
@@ -200,7 +201,10 @@ private:
 RendererShaderVk::RendererShaderVk(ShaderType type, uint64 baseHash, uint64 auxHash, bool isGameShader, bool isGfxPackShader, const std::string& glslCode)
 	: RendererShader(type, baseHash, auxHash, isGameShader, isGfxPackShader), m_glslCode(glslCode)
 {
-	if (isGameShader && !isGfxPackShader && BotwShadowRT::feedback)
+	// Packs may change cascade scale. Only instrument their lighting when
+	// the five original comparisons and sampler contract still match.
+	const bool solarPass = type == ShaderType::kFragment && BotwShadows::IsLightingPass(baseHash, auxHash);
+	if (isGameShader && (!isGfxPackShader || solarPass) && BotwShadowRT::feedback)
 	{
 		if (type == ShaderType::kVertex && BotwShadowRT::candidate(baseHash))
 		{
@@ -213,7 +217,7 @@ RendererShaderVk::RendererShaderVk(ShaderType type, uint64 baseHash, uint64 auxH
 			const bool strict = BotwShadowRT::alphaUnit(baseHash) == 0;
 			shadowAlphaTest = glslCode.find(strict ? ".a > uf_alphaTestRef" : ".a >= uf_alphaTestRef") != std::string::npos;
 		}
-		if (type == ShaderType::kFragment && BotwShadowRT::tracing && BotwShadows::IsLightingPass(baseHash, auxHash))
+		if (solarPass && BotwShadowRT::tracing)
 		{
 			usesShadowMask = BotwShadowRT::patchLighting(m_glslCode);
 			cemuLog_log(LogType::Force, "BOTW solar visibility {:016x} patched={}", baseHash, usesShadowMask);
@@ -320,16 +324,23 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 {
 	const bool compileWithDebugInfo = ((VulkanRenderer*)g_renderer.get())->IsTracingToolEnabled();
 	extern bool BotwJitterActive();
-	bool terrain = false;
-	if (m_isGameShader && !m_isGfxPackShader && GetType()==ShaderType::kFragment &&
-		(m_baseHash==0xfb2d0efc923bf516ULL || m_baseHash==0x583ea8604da62310ULL) && BotwJitterActive())
+	bool alignedReads = false;
+	if (m_isGameShader && !m_isGfxPackShader && GetType() == ShaderType::kFragment && BotwJitterActive())
 	{
-		terrain = FixTerrainReads(m_glslCode);
-		if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"RTX Lab terrain {:016x} pixel reads {}",m_baseHash,terrain);
+		if (m_baseHash == 0xfb2d0efc923bf516ULL || m_baseHash == 0x583ea8604da62310ULL)
+		{
+			alignedReads = FixTerrainReads(m_glslCode);
+			if (BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force, "RTX Lab terrain {:016x} pixel reads {}", m_baseHash, alignedReads);
+		}
+		else if (BotwWater::AlignReads(m_glslCode, m_baseHash))
+		{
+			alignedReads = true;
+			if (BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force, "RTX Lab water {:016x} pixel reads aligned", m_baseHash);
+		}
 	}
 
-	// try to retrieve SPIR-V module from cache
-	if (!terrain && s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
+	// Jitter-specific variants must never share SPIR-V with the stock shader.
+	if (!alignedReads && s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
 	{
 		cemu_assert_debug(m_baseHash != 0);
 		uint64 h1, h2;
@@ -365,6 +376,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	const auto retryOriginal = [&] {
 		if (!m_shadowOriginal) return false;
 		capturesShadowClip = false;
+		shadowFallback = usesShadowMask;
 		m_glslCode = std::move(*m_shadowOriginal);
 		m_shadowOriginal.reset();
 		CompileInternal(isRenderThread);
@@ -448,7 +460,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	//forceLogRemoveMe_printf("Shader GLSL-to-SPIRV compilation took %lfms Size %08x", timeDur, spirvBuffer.size()*4);
 
 	// store in cache, unless it got compiled with debug info or is a modified shader from a gfx pack
-	if (!terrain && s_spirvCache && m_isGameShader && m_isGfxPackShader == false && !compileWithDebugInfo)
+	if (!alignedReads && s_spirvCache && m_isGameShader && m_isGfxPackShader == false && !compileWithDebugInfo)
 	{
 		uint64 h1, h2;
 		GenerateShaderPrecompiledCacheFilename(m_type, m_baseHash, m_auxHash, h1, h2);

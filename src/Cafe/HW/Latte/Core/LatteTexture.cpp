@@ -4,7 +4,6 @@
 #include "Cafe/HW/Latte/Core/LatteTexture.h"
 
 #include "CafeSystem.h"
-#include "config/BotwShadows.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/LatteAddrLib/LatteAddrLib.h"
 
@@ -1343,20 +1342,6 @@ LatteTexture::LatteTexture(Latte::E_DIM dim, MPTR physAddress, MPTR physMipAddre
 				this->overwriteInfo.anisotropicLevel = rule.overwrite_settings.anistropic_value;
 			}
 		}
-	}
-	// BOTW uses both padded render targets and unpadded views of its R16 shadow maps.
-	// Keep the native extents for fallback, including aliases, independent of pack order.
-	if (BotwShadows::active.enabled && format == Latte::E_GX2SURFFMT::R16_UNORM &&
-		((height == 720 && (width == 768 || width == 720)) ||
-		 (height == 360 && (width == 384 || width == 360)) ||
-		 (height == 368 && width == 384)))
-	{
-		overwriteInfo.hasResolutionOverwrite = true;
-		overwriteInfo.width = width;
-		overwriteInfo.height = height;
-		overwriteInfo.depth = depth;
-		cemuLog_log(LogType::Force, "BOTW shadow map {}x{} -> {}x{}, layers {}, depth {}", width, height,
-			overwriteInfo.width, overwriteInfo.height, depth, isDepth);
 	}
 	// BOTW EU v208 lab profile: preserve the observed FXAA/HUD output at native resolution.
 #if BOOST_OS_WINDOWS

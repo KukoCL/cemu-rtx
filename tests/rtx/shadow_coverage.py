@@ -1,4 +1,4 @@
-"""Audit phase 5 BOTW caster coverage using shadow_capture.py's local frame reader."""
+"""Audit BOTW caster coverage using shadow_capture.py's local frame reader."""
 import argparse
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -10,7 +10,7 @@ from shadow_capture import Frame
 
 
 SKINNED = {'96f90d34063bc546', '6be0c28d25ef3b56', 'c09748fa9bf31604',
-           '26ee2b945e674797', 'dee02bbc68714b0e', 'd3311f77a58ed122'}
+           '26ee2b945e674797', 'dee02bbc68714b0e', 'd3311f77a58ed122', '62c5e9b745d067a5'}
 COLORS = {'tracked': (255, 82, 61), 'skinned': (255, 191, 67), 'instanced': (205, 116, 255),
           'foliage': (82, 193, 114), 'other cutout': (68, 156, 240), 'opaque': (150, 158, 177)}
 
@@ -24,7 +24,7 @@ def category(b, track):
         return 'instanced'
     if b['ps'] == '19838db2b183a521':
         return 'foliage'
-    return 'other cutout' if b['group'] == 2 else 'opaque'
+    return 'other cutout' if b['group'] in (2, 4) else 'opaque'
 
 
 def duplicates(frame):
@@ -67,14 +67,6 @@ def offscreen(frame, triangles):
 
 def check_faces(frame, triangles, selected):
     """Intersect the reported face for every selected pixel in double precision."""
-    inverse = np.linalg.inv(frame.vp)
-
-    def point(x, y):
-        ndc = np.stack(((x+.5-frame.jx)*2/frame.w-1, ((y+.5-frame.jy)*2/frame.h-1)*frame.sy,
-                        frame.depth[y, x].astype(float)*frame.scale+frame.offset, np.ones(len(x))), 1)
-        h = ndc @ inverse.T
-        return h[:, :3] / h[:, 3:]
-
     def dot(a, b):
         return np.sum(a*b, axis=1)
 
@@ -82,19 +74,14 @@ def check_faces(frame, triangles, selected):
     matches = 0
     for start in range(0, len(indices), 65536):
         y, x = np.divmod(indices[start:start+65536], frame.w)
-        p = point(x, y)
-        dx = point(np.minimum(x+1, frame.w-1), y)-p
-        dy = point(x, np.minimum(y+1, frame.h-1))-p
-        n = np.cross(dx, dy)
-        use = (dot(n, n) > 1e-16) & (dot(dx, dx) < .25) & (dot(dy, dy) < .25)
-        p[use] += n[use] * (.018*np.sign(n[use] @ frame.axis)/np.linalg.norm(n[use], axis=1))[:, None]
+        p, t_min, _ = frame.origins(x, y, frame.axis)
         a, b, c = triangles[frame.face[y, x]].transpose(1, 0, 2)
         h = np.cross(frame.axis, c-a)
         q = np.cross(p-a, b-a)
         det = dot(b-a, h)
         with np.errstate(divide='ignore', invalid='ignore'):
             u, v, t = dot(p-a, h)/det, (q @ frame.axis)/det, dot(c-a, q)/det
-        matches += int(((u >= 0) & (v >= 0) & (u+v <= 1) & (t >= .035) & (t <= 100)).sum())
+        matches += int(((u >= 0) & (v >= 0) & (u+v <= 1) & (t >= t_min) & (t <= max(100, frame.limit))).sum())
     return matches, len(indices)
 
 
@@ -108,7 +95,7 @@ def check_materials(frame):
     examples = 0
     start = 0
     for b in frame.active:
-        if b['group'] != 2:
+        if b['group'] not in (2, 4):
             continue
         n = len(b['world'])
         samples = frame.probes[start:start+n]
@@ -166,6 +153,26 @@ def deformation(frame, previous):
     return current
 
 
+def edge_width(vertices, axis, radius, lift):
+    """Project a fixed opaque mesh on a level plane using 512 solar directions.
+
+    Hold its orientation and the sun fixed, vary only separation. Measure
+    the 10th to 90th percentile spread of the rightmost projected point.
+    This controls for changes in the camera, wind and the animation.
+    """
+    u = np.cross(axis, [0., 1., 0.])
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    i = np.arange(512)
+    r = np.tan(np.deg2rad(radius)) * np.sqrt((i+.5)/len(i))
+    angle = i*2*np.pi*.618033989
+    directions = axis + (r*np.cos(angle))[:, None]*u + (r*np.sin(angle))[:, None]*v
+    slopes = (directions @ u) / directions[:, 1]
+    heights = vertices[:, 1]-vertices[:, 1].min()+lift
+    edge = np.max((vertices @ u)[:, None]-heights[:, None]*slopes, axis=0)
+    return np.ptp(np.percentile(edge, [10, 90]))
+
+
 def report(frame, output, track):
     if not frame.phase5 or frame.face is None:
         raise ValueError('Need a traced phase 5 frame')
@@ -176,7 +183,7 @@ def report(frame, output, track):
           f'camera only={len(camera-shadow)} light only={len(shadow-camera)}')
     print('most frequent camera draws without matching shadow signature (possible LOD changes)', missing.most_common(4))
     near = Counter(row for row in frame.observations if row[0] in (0, 1))
-    traced = Counter((b['layer'], b['mesh'], b['vs'], b['ps']) for b in frame.active)
+    traced = Counter((b['layer'], b['mesh'], b['vs'], b['ps']) for b in frame.active if b['layer'] < 2)
     excluded = Counter((vs, ps) for _, _, vs, ps in (near - traced).elements())
     print(f'near draws observed={sum(near.values())} traced={sum(traced.values())} '
           f'untraced by shader pair={dict(excluded)}')
@@ -206,6 +213,11 @@ def report(frame, output, track):
             centre = b['world'][b['keep']].mean((0, 1))
             print(f'track={b["mesh"]} layer={b["layer"]} vs={b["vs"]} triangles={end-begin} '
                   f'centre={centre.round(5)} hits={num_hits}')
+            if frame.phase6 and frame.radius and b['layer'] == 0 and b['group'] == 0 and frame.axis[1] > .1:
+                vertices = b['world'][b['keep']].reshape(-1, 3)
+                widths = [edge_width(vertices, frame.axis, frame.radius/100., lift) for lift in (0, 1, 2)]
+                assert edge_width(vertices, frame.axis, 0, 2) < 1e-9
+                print('fixed sun silhouette spread for lifts 0, 1, 2:', np.round(widths, 5))
         begin = end
     for kind, values in sorted(totals.items()):
         print(kind, dict(values))

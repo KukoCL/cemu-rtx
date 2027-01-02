@@ -26,6 +26,9 @@ class Frame:
         self.observations, self.batches = [], []
         self.face, self.rejected, self.probes = None, None, None
         self.phase5 = len(rows[-1]) > 6
+        self.phase6 = len(rows[-1]) >= 13
+        self.visibility = None
+        self.limit, self.spp, self.radius, self.complete = (map(int, rows[-1][9:13]) if self.phase6 else (80, 1, 0, 0))
         opaque = {'4bb6941b27060105', '4bb2141b26860105', '48328e60d0a4b946', '96f90d34063bc546',
                   'cf7b4053fa866590', 'd1e8d7233d1c1', '420ef41bc17cc314', '5a5d903ced34d3a3'}
         with self.path.with_suffix('.bin').open('rb') as data:
@@ -64,11 +67,11 @@ class Frame:
                         v = clip.reshape(-1, 3, 4)
                         disabled = (v == v[:, :1]).all((1, 2)) & (v[:, 0, [0, 1, 3]] == 0).all(1)
                     coords = None
-                    if group == 2:
+                    if group in (2, 4):
                         coords = np.fromfile(data, '<f4', written * 6 * stride).reshape(-1, 3, 2 * stride)
                         assert np.isfinite(coords[keep]).all() and np.isfinite(float(d[14]))
                     if used:
-                        assert mode == 4 and layer < 2 and (keep | disabled).all(), 'Unexpected BLAS geometry'
+                        assert mode == 4 and (layer < 2 or (self.phase6 and self.limit > 80)) and (keep | disabled).all(), 'Unexpected BLAS geometry'
                     # Inactive instances retain their primitive IDs in the GPU's
                     # direct build. Mirror them with zero-area faces for the CPU.
                     packed_world = np.zeros((written, 3, 3))
@@ -82,7 +85,9 @@ class Frame:
             self.active = sorted((b for b in self.batches if b['used']), key=lambda b: b['group'])
             if self.phase5:
                 self.occluders = [b['world'] for b in self.active]
-                self.opaque_count = sum(len(b['world']) for b in self.active if b['group'] != 2)
+                self.opaque = np.concatenate([np.full(len(b['world']), b['group'] not in (2, 4)) for b in self.active] + [np.array([], bool)])
+                self.near_count = sum(len(b['world']) for b in self.active if b['layer'] < 2)
+                self.opaque_count = int(self.opaque.sum())
                 inactive = sum(b['inactive'] for b in self.batches)
                 if len(rows[-1]) > 7:
                     assert inactive == int(rows[-1][7])
@@ -95,7 +100,8 @@ class Frame:
             if len(rows[-1]) > 5 and int(rows[-1][5]):
                 self.mask = pixels('<u4')
                 if self.phase5:
-                    self.face = (self.mask >> 3).astype(np.int32) - 1
+                    self.native = self.mask >> 30  # bit 0: dark tap, bit 1: lit tap, zero: no audit
+                    self.face = ((self.mask & 0x3fffffff) >> 3).astype(np.int32) - 1
                     self.rejected = (self.mask & 4) != 0
                     self.mask &= 3
                     assert np.array_equal(self.face >= 0, self.mask == 1)
@@ -104,7 +110,41 @@ class Frame:
                         n = int(rows[-1][8])
                         assert n == sum(map(len, self.occluders)) - self.opaque_count
                         self.probes = np.fromfile(data, '<u4', n * 3).reshape(n, 3)
+                    if self.phase6:
+                        self.visibility = pixels('<u4')
             assert not data.read(1), 'Unexpected capture byte count'
+
+    def origins(self, x, y, direction):
+        """Mirror the receiver bias independently in double precision."""
+        inverse = np.linalg.inv(self.vp)
+
+        def point(i, j):
+            ndc = np.stack(((i+.5-self.jx)*2/self.w-1, ((j+.5-self.jy)*2/self.h-1)*self.sy,
+                            self.depth[j, i].astype(float)*self.scale+self.offset, np.ones(len(i))), 1)
+            h = ndc @ inverse.T
+            return h[:, :3] / h[:, 3:]
+
+        def length(a):
+            return np.linalg.norm(a, axis=1)
+
+        p = point(x, y)
+        dist = length(p-self.eye)
+        dx = point(np.minimum(x+1, self.w-1), y)-p
+        dy = point(x, np.minimum(y+1, self.h-1))-p
+        if self.phase6:
+            left, up = p-point(np.maximum(x-1, 0), y), p-point(x, np.maximum(y-1, 0))
+            dx = np.where(((x == 0) | ((x < self.w-1) & (length(dx) < length(left))))[:, None], dx, left)
+            dy = np.where(((y == 0) | ((y < self.h-1) & (length(dy) < length(up))))[:, None], dy, up)
+        n = np.cross(dx, dy)
+        footprint = np.maximum(length(dx), length(dy))
+        valid = (length(n) > 1e-8) & (footprint < (np.clip(.035*dist, .05, 1.5) if self.phase6 else .5))
+        n[valid] /= length(n[valid])[:, None]
+        n[n @ direction < 0] *= -1
+        slope = 1 - n @ direction
+        bias = np.clip(.002+.22*footprint+.005*slope, .003, .024) if self.phase6 else np.full(len(p), .018)
+        start = np.where(valid & self.phase6, np.clip(.004+.45*footprint+.004*slope, .006, .04), .035)
+        p[valid] += n[valid]*bias[valid, None]
+        return p, start, dist
 
     def project(self, vertices):
         h = vertices @ self.vp[:, :3].T + self.vp[:, 3]
@@ -225,9 +265,40 @@ def inspect(f, output, yaw):
         print(f'{vs:0>16} triangles={len(tris)} on_screen={len(x)} aligned={ok.sum()} '
               f'front={(error <= -.10).sum()} behind={(error >= .10).sum()} median_aligned={median:.5f}')
     overlay.save(output / f'{f.number}-projected.png')
+    if f.visibility is not None:
+        report_visibility(f, output)
     if f.mask is not None:
         print('mask', np.unique(f.mask, return_counts=True))
         Image.fromarray(np.where(f.mask == 1, 0, 255).astype('uint8')).save(output / f'{f.number}-mask.png')
+
+
+def report_visibility(f, output):
+    """Use same-frame disk references. Exclude sky and fallback pixels."""
+    final, raw, ref = [(f.visibility >> shift & 255).astype(np.uint8) for shift in (0, 16, 24)]
+    active = ((f.visibility >> 8 & 127) > 0) & (f.depth > 0) & (f.depth < 1)
+    trusted = ((f.visibility & 32768) != 0) & active
+    gaps = trusted & f.rejected & (f.face < 0)
+    dark = f.native == 1
+    if f.native.any():
+        restored = gaps & dark & (final > 127)
+        preserved = ~trusted & dark & (final == 255)
+        print(f'T8 dark={dark.sum()} illuminated holes={restored.sum()} native fallback={preserved.sum()}')
+        Image.fromarray((restored * 255).astype('uint8')).save(output / f'{f.number}-holes.png')
+    print(f'range={f.limit} samples={f.spp} radius={f.radius/100} complete={f.complete} '
+          f'trusted={trusted.sum()} clear alpha holes={gaps.sum()} far hits={(f.face >= f.near_count).sum()}')
+    for name, img in [('visibility', final), ('raw', raw), ('reference', ref)]:
+        Image.fromarray(img).save(output / f'{f.number}-{name}.png')
+    if f.radius == 0:
+        assert np.array_equal(raw, final) and np.array_equal(raw, ref)
+        # Blending in the far LOD can also produce fractional visibility.
+        assert f.limit > 80 or np.all((final == 0) | (final == 255))
+        return
+    for name, region in [('receivers', active), ('penumbra', active & (ref > 0) & (ref < 255))]:
+        if not region.any():
+            continue
+        a, b, target = [v[region].astype(float)/255 for v in (raw, final, ref)]
+        print(f'{name} n={len(a)} RMSE raw={np.sqrt(np.mean((a-target)**2)):.5f} '
+              f'filtered={np.sqrt(np.mean((b-target)**2)):.5f}')
 
 
 def cpu_intersections(f, direction, mesh=None):
@@ -243,22 +314,11 @@ def cpu_intersections(f, direction, mesh=None):
     dot = lambda u, v: np.einsum('ij,ij->i', u, v)
     det = dot(edge1, cross)
     inv_det = np.divide(1., det, where=np.abs(det) > 1.e-12, out=np.zeros_like(det))
-    inverse = np.linalg.inv(f.vp)
-
-    def point(x, y):
-        z = float(f.depth[y, x])
-        h = inverse @ np.array([(x+.5-f.jx)*2/f.w-1, ((y+.5-f.jy)*2/f.h-1)*f.sy,
-                                z*f.scale+f.offset, 1])
-        return h[:3] / h[3]
-
     def hit(x, y, details=False):
-        p = point(x, y)
-        if np.linalg.norm(p-f.eye) > 80:
+        biased, start, dist = f.origins(np.array([x]), np.array([y]), direction)
+        p = biased[0]
+        if dist[0] > f.limit:
             return np.empty(0, dtype=int) if details else False
-        dx, dy = point(min(x+1, f.w-1), y)-p, point(x, min(y+1, f.h-1))-p
-        n = np.cross(dx, dy)
-        if n@n > 1.e-16 and dx@dx < .25 and dy@dy < .25:
-            p += n * np.sign(n@direction) * (.018 / np.linalg.norm(n))
         # Möller-Trumbore, no back-face culling. For phase 5 return all
         # geometric candidates. The texture lookup is done only on the GPU.
         s = p-a
@@ -267,7 +327,9 @@ def cpu_intersections(f, direction, mesh=None):
         q = np.cross(s[keep], edge1[keep])
         v = np.einsum('ij,j->i', q, direction) * inv_det[keep]
         distance = dot(edge2[keep], q) * inv_det[keep]
-        valid = (v >= 0) & (u[keep]+v <= 1) & (distance >= .035) & (distance <= 100)
+        valid = (v >= 0) & (u[keep]+v <= 1) & (distance >= start[0]) & (distance <= max(100, f.limit))
+        if f.phase6 and dist[0] <= 68:
+            valid &= np.flatnonzero(keep) < f.near_count
         return np.flatnonzero(keep)[valid] if details else bool(np.any(valid))
 
     return hit, len(candidates)
@@ -279,8 +341,9 @@ def validate_rays(f, per_class):
     if f.phase5:
         # An opaque intersection always blocks. An alpha miss requires a
         # cutout on the ray and no opaque intersection anywhere behind it.
-        groups = {'opaque hit': (f.face >= 0) & (f.face < f.opaque_count),
-                  'cutout hit': f.face >= f.opaque_count,
+        opaque = np.append(f.opaque, False)[f.face]
+        groups = {'opaque hit': opaque,
+                  'cutout hit': (f.face >= 0) & ~opaque,
                   'through hole': f.rejected & (f.face < 0),
                   'clear': ~f.rejected & (f.face < 0)}
         checked = 0
@@ -298,10 +361,10 @@ def validate_rays(f, per_class):
                 if f.face[y, x] >= 0:
                     agreed = f.face[y, x] in faces
                 else:
-                    agreed = not np.any(faces < f.opaque_count) and bool(len(faces)) == f.rejected[y, x]
+                    agreed = not np.any(f.opaque[faces]) and bool(len(faces)) == f.rejected[y, x]
                 if not agreed and index - matches < 5:
                     print(f'{name} mismatch pixel=({x},{y}) GPU face={f.face[y, x]} '
-                          f'CPU candidates={faces[:10].tolist()} opaque limit={f.opaque_count}')
+                          f'CPU candidates={faces[:10].tolist()} opaque count={f.opaque_count}')
                 matches += int(agreed)
             print(f'{name} CPU geometry matches={matches}/{len(samples)} rays={len(cells)} triangles={count}')
             if matches < .98 * len(samples):
@@ -320,7 +383,7 @@ def validate_rays(f, per_class):
 
 def check_sun(a, b, rect, samples):
     """Freeze receivers and geometry in a. Only rotate the CPU rays to b's sun."""
-    if any(any(batch['group'] == 2 for batch in f.active) for f in (a, b)):
+    if any(any(batch['group'] in (2, 4) for batch in f.active) for f in (a, b)):
         raise ValueError('The frozen-sun CPU test requires opaque geometry')
     if a.mask is None or b.mask is None or a.mask.shape != b.mask.shape:
         raise ValueError('Need two traced frames with equal resolution')
@@ -353,11 +416,91 @@ def check_sun(a, b, rect, samples):
             print(f'Using later {label} in the CPU test matches later GPU state for {agree}/{len(unmatched)} remaining samples')
 
 
+def distance_fade(paths):
+    """Compare hybrid GPU blend weights with camera distances and count bidirectional crossings."""
+    previous = None
+    entering = leaving = 0
+    for path in paths:
+        frame = Frame(path)
+        if frame.visibility is None or frame.depth is None:
+            raise ValueError('Distance checks need hybrid captures with depth')
+        weight = (frame.visibility >> 8 & 127).astype(int)
+        y, x = np.mgrid[:frame.h:3, :frame.w:3].reshape(2, -1)
+        d = frame.depth[y, x]
+        valid = (d > 0) & (d < 1)
+        y, x = y[valid], x[valid]
+        ndc = np.column_stack(((x+.5-frame.jx)*2/frame.w-1, ((y+.5-frame.jy)*2/frame.h-1)*frame.sy,
+                               frame.depth[y, x].astype(float)*frame.scale+frame.offset, np.ones(len(x))))
+        h = ndc @ np.linalg.inv(frame.vp).T
+        world = h[:, :3]/h[:, 3:]
+        dist = np.linalg.norm(world-frame.eye, axis=1)
+        t = np.clip((1-dist/frame.limit)/.15, 0, 1)
+        expected = np.rint(127*t*t*(3-2*t))
+        error = np.abs(expected-weight[y, x])
+        transition = (expected > 0) & (expected < 127)
+        print(f'range={frame.limit} tested={len(x)} transition={transition.sum()} max error={error.max():.0f}/127')
+        assert error.max() <= 1, 'Unexpected distance fade. Check for RT-only diagnostic mode.'
+        if previous is not None:
+            points, prior, limit = previous
+            assert frame.limit == limit
+            xy, z = frame.project(points)
+            visible = (z > 0) & ((xy >= 0) & (xy < (frame.w, frame.h))).all(1)
+            u, v = xy[visible].astype(int).T
+            depth = frame.depth[v, u].astype(float)*frame.scale+frame.offset
+            clip = np.column_stack(((u+.5-frame.jx)*2/frame.w-1, ((v+.5-frame.jy)*2/frame.h-1)*frame.sy,
+                                    depth, np.ones(len(u))))
+            match = np.abs(z[visible]-1/(clip @ np.linalg.inv(frame.vp)[3])) < .10
+            entering += np.count_nonzero(match & (prior[visible] == 0) & (weight[v, u] > 0))
+            leaving += np.count_nonzero(match & (prior[visible] > 0) & (weight[v, u] == 0))
+        previous = world, weight[y, x], frame.limit
+        del frame
+    print(f'consecutive depth matches crossing the RT boundary: entering={entering} leaving={leaving}')
+
+
+def stability(paths):
+    """Fixed-camera temporal variation of error against each frame's reference.
+
+    Use a common receiver mask. Subtracting the same-frame reference keeps
+    solar motion and wind from counting as denoiser noise. No jitter here.
+    """
+    if len(paths) < 2:
+        raise ValueError('Need at least two fixed-camera dumps')
+    for i, path in enumerate(paths):
+        frame = Frame(path)
+        if frame.visibility is None or not frame.radius or frame.jx or frame.jy:
+            raise ValueError('Use soft captures without camera jitter (DLSS off)')
+        config = (frame.w, frame.h, frame.spp, frame.radius, frame.limit)
+        if not i:
+            settings, camera, eye = config, frame.vp.copy(), frame.eye.copy()
+            shape = (frame.h, frame.w)
+            common = np.ones(shape, bool)
+            mean = np.zeros((2, *shape), np.float32)
+            variance = np.zeros_like(mean)
+        elif config != settings or np.linalg.norm(eye-frame.eye) > .01 or not np.allclose(
+                frame.vp[[0, 1, 3], :3], camera[[0, 1, 3], :3], atol=1.e-4, rtol=0.):
+            raise ValueError('Settings or camera changed during the sequence')
+        v = frame.visibility
+        common &= ((v >> 8 & 127) != 0) & (frame.depth > 0) & (frame.depth < 1)
+        reference = (v >> 24).astype(np.float32)
+        for j, shift in enumerate([16, 0]):
+            delta = ((v >> shift & 255).astype(np.float32)-reference)/255 - mean[j]
+            mean[j] += delta/(i+1)
+            variance[j] += delta*delta*(i/(i+1))
+        del frame
+    if not common.any():
+        raise ValueError('No common receivers')
+    raw, filtered = np.sqrt(np.mean(variance[:, common], axis=1)/len(paths))
+    print(f'fixed camera n={len(paths)} pixels={common.sum()} temporal RMS error variation '
+          f'raw={raw:.6f} filtered={filtered:.6f}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('files', nargs='+', type=Path)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--yaw', type=float, default=42)
+    parser.add_argument('--stability', action='store_true', help='measure a fixed-camera sequence without DLSS jitter')
+    parser.add_argument('--distance', action='store_true', help='verify hybrid fade in a moving-camera sequence')
     parser.add_argument('--viewer', action='store_true', help='also write an interactive local 3D view of the near cascade')
     parser.add_argument('--rays', type=int, default=0, help='check up to N rays per hit or miss category against CPU intersections')
     parser.add_argument('--sun-region', type=int, nargs=4, metavar=('X', 'Y', 'W', 'H'),
@@ -366,6 +509,12 @@ def main():
     if args.sun_region and len(args.files) != 2:
         parser.error('--sun-region requires two frames')
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.distance:
+        distance_fade(args.files)
+        return
+    if args.stability:
+        stability(args.files)
+        return
     previous = None
     for path in args.files:
         f = Frame(path)

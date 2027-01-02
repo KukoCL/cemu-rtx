@@ -970,7 +970,7 @@ void MainWindow::OnOptionsInput(wxCommandEvent& event)
 	const int id = event.GetId();
 	if (id == MAINFRAME_MENU_ID_RTX_SHADOWS)
 	{
-		BotwShadows::Dialog(this).ShowModal();
+		BotwShadows::Dialog(this, m_game_launched).ShowModal();
 		return;
 	}
 	if (id == MAINFRAME_MENU_ID_OPTIONS_HDR)
@@ -2501,7 +2501,7 @@ void MainWindow::RecreateMenu()
 
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 	auto* rtxMenu = new wxMenu();
-	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_SHADOWS, _(L"Projected shadows…"))->Enable(!m_game_launched);
+	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_SHADOWS, _(L"Projected shadows…"));
 	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_OPTIONS, _(L"DLSS options…"))->Enable(!m_game_launched);
 	rtxMenu->AppendSeparator();
 	if (!m_game_launched)

@@ -40,10 +40,19 @@ struct FrameTiming {
     void end(Clock::time_point t,double& sum){
         if(enabled) sum+=std::chrono::duration<double,std::milli>(Clock::now()-t).count();
     }
+    Clock::time_point lastPresent{};
+    double maxInterval{};
     void report(){
+        if(enabled){
+            const auto now=Clock::now();
+            if(lastPresent!=Clock::time_point{})
+                maxInterval=std::max(maxInterval,std::chrono::duration<double,std::milli>(now-lastPresent).count());
+            lastPresent=now;
+        }
         if(enabled && ++frames==120){
-            cemuLog_log(LogType::Force,"RTX CPU ms fence={:.3f} acquire={:.3f} submit={:.3f} prev={:.3f} available={:.3f} present={:.3f} limit={:.3f} submits={:.1f}",
-                gpuWait/frames,acquire/frames,queue/frames,previous/frames,available/frames,present/frames,limit/frames,double(submits)/frames);
+            cemuLog_log(LogType::Force,"RTX CPU ms fence={:.3f} acquire={:.3f} submit={:.3f} prev={:.3f} available={:.3f} present={:.3f} limit={:.3f} submits={:.1f} maxInterval={:.3f}",
+                gpuWait/frames,acquire/frames,queue/frames,previous/frames,available/frames,present/frames,limit/frames,double(submits)/frames,maxInterval);
+            maxInterval=0;
             frames=submits=0;
             gpuWait=acquire=queue=previous=available=present=limit=0;
         }
@@ -861,6 +870,7 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	}
 
 	InitializeDeviceVulkan(m_logicalDevice);
+	BotwShadowRT::auditMaps = BotwShadowRT::diagnostics && BotwShadowRT::tracing && deviceFeatures.fragmentStoresAndAtomics;
 	BotwShadowRT::connect(m_logicalDevice, *this);
 	extern void BotwAttachSL(VkPhysicalDevice);
 	BotwAttachSL(m_physicalDevice);

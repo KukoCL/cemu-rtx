@@ -1647,8 +1647,11 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	auto& shadowCapture = BotwShadowRT::capture;
 	const bool captureShadow = shadowCapture.prepare(*this, m_state.currentCommandBuffer, m_state.activeFBO,
 		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount, instanceCount}, false);
-	if (BotwShadowRT::feedback && pixelShader && BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash))
-		shadowCapture.lighting(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8]);
+	const bool solarPass = (BotwShadowRT::feedback || BotwShadowRT::profile) && pixelShader &&
+		BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash);
+	if (solarPass)
+		shadowCapture.lighting(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8],
+			pipeline_info->pixelShaderVk && pipeline_info->pixelShaderVk->usesShadowMask && !pipeline_info->pixelShaderVk->shadowFallback);
 
 	draw_setRenderPass();
 	BotwProbe::sample(m_state.activeFBO, vertexShader, pixelShader, m_state.boundTexture, uint32(indexDataMPTR), count, baseVertex);
@@ -1718,6 +1721,7 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
         else
             vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
         if (captureShadow) shadowCapture.end(m_state.currentCommandBuffer);
+        if (solarPass) shadowCapture.finishLighting(*this, m_state.currentCommandBuffer);
     }
 	if (pixelShader && pixelShader->baseHash == 0x37040a485a29d54eULL && m_state.activeFBO)
 	{
@@ -1869,8 +1873,11 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 	auto& shadowCapture = BotwShadowRT::capture;
 	const bool captureShadow = shadowCapture.prepare(*this, m_state.currentCommandBuffer, m_state.activeFBO,
 		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount, instanceCount}, true);
-	if (BotwShadowRT::feedback && pixelShader && BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash))
-		shadowCapture.lighting(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8]);
+	const bool solarPass = (BotwShadowRT::feedback || BotwShadowRT::profile) && pixelShader &&
+		BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash);
+	if (solarPass)
+		shadowCapture.lighting(*this, m_state.currentCommandBuffer, m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + 8],
+			pipeline_info->pixelShaderVk && pipeline_info->pixelShaderVk->usesShadowMask && !pipeline_info->pixelShaderVk->shadowFallback);
 
 	draw_setRenderPass();
 	BotwProbe::sample(m_state.activeFBO, vertexShader, pixelShader, m_state.boundTexture, uint32(indexDataMPTR), count, baseVertex);
@@ -1969,6 +1976,7 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
         else
             vkCmdDraw(m_state.currentCommandBuffer,count,instanceCount,baseVertex,baseInstance);
         if (captureShadow) shadowCapture.end(m_state.currentCommandBuffer);
+        if (solarPass) shadowCapture.finishLighting(*this, m_state.currentCommandBuffer);
     }
 	if (pixelShader && pixelShader->baseHash == 0x37040a485a29d54eULL && m_state.activeFBO)
 	{

@@ -7,13 +7,44 @@
 class VulkanRenderer;
 namespace BotwShadowRT
 {
-	inline bool feedback{}, diagnostics{}, tracing{};
+	inline bool feedback{}, diagnostics{}, tracing{}, profile{};
 	inline VkDescriptorSetLayout visibilityLayout{};
-	inline bool onlyRays{}, cutouts{}, benchmark{};
+	inline bool onlyRays{}, cutouts{}, auditMaps{};
 	// Keep separate budgets so a forest cannot evict the animated meshes.
-	enum Group : uint32 { Rigid, Deformed, Cutout, GroupCount };
-	inline constexpr uint32 MaxTrianglesByGroup[] = {98304, 196608, 131072};
-	inline constexpr uint32 MaxRayTriangles = MaxTrianglesByGroup[Rigid] + MaxTrianglesByGroup[Deformed] + MaxTrianglesByGroup[Cutout];
+	enum Group : uint32 { Rigid, Deformed, Cutout, FarOpaque, FarCutout, GroupCount };
+	// Refit can cause severe traversal stalls even with unchanged draw counts.
+	inline VkAccelerationStructureBuildGeometryInfoKHR freshBuild(VkAccelerationStructureTypeKHR type)
+	{
+		VkAccelerationStructureBuildGeometryInfoKHR info{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+		info.type = type;
+		info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+		info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+		return info;
+	}
+	inline constexpr uint32 MaxTrianglesByGroup[] = {98304, 196608, 131072, 458752, 98304};
+	// A one-based face fits in bits 3..22. The audit owns bits 30..31.
+	static_assert([] { uint32 sum = 0; for (auto count : MaxTrianglesByGroup) sum += count; return sum < (1u << 20); }());
+	// Restore the existing capture format after the readback fence. The raw
+	// visibility byte straddles the two words only during a diagnostic frame.
+	inline uint32 unpackCoverage(uint32& hit, uint32& visibility)
+	{
+		const uint32 coverage = (visibility >> 16) & 127u;
+		const uint32 rawLow = (hit >> 23) & 127u;
+		hit &= ~(127u << 23);
+		visibility = (visibility & ~0x007f8000u) | (rawLow << 16) | (coverage ? 32768u : 0u);
+		return coverage;
+	}
+	inline constexpr bool alphaGroup(Group group) { return group == Cutout || group == FarCutout; }
+	inline uint32 groupLimit(Group group)
+	{
+		if ((alphaGroup(group) && !cutouts) || (group >= FarOpaque && !BotwShadows::active.farCascade())) return 0;
+		return MaxTrianglesByGroup[group];
+	}
+	inline uint32 triangleLimit()
+	{
+		return groupLimit(Rigid) + groupLimit(Deformed) + groupLimit(Cutout) + groupLimit(FarOpaque) + groupLimit(FarCutout);
+	}
+	inline uint32 uvLimit() { return groupLimit(Cutout) + groupLimit(FarCutout); }
 	inline constexpr uint32 MaxMaterials = 64;
 	inline uint32 scratchAlignment{};
 	inline float timestampPeriod{};
@@ -46,6 +77,7 @@ namespace BotwShadowRT
 		{
 		case 0x96f90d34063bc546ULL: case 0xc09748fa9bf31604ULL: case 0x6be0c28d25ef3b56ULL:
 		case 0x26ee2b945e674797ULL: case 0xdee02bbc68714b0eULL: // bone palette, weights and indices
+		case 0x62c5e9b745d067a5ULL: // animated 264-face mesh, opaque depth pass
 		case 0x48328e60d0a4b946ULL: case 0xcf7b4053fa866590ULL: case 0x000d1e8d7233d1c1ULL:
 		case 0x420ef41bc17cc314ULL: case 0x5a5d903ced34d3a3ULL: case 0x5cf9b6876c47b815ULL:
 			return true;
@@ -68,7 +100,7 @@ namespace BotwShadowRT
 	}
 
 	// T0 uses Sem8.xy, vertex opacity and strict >. The other supported
-	// programs use Sem0.xy and >=. Array-based fragment discards stay native.
+	// programs use Sem0.xy and >=. Volume/dither discards stay native.
 	inline int alphaUnit(uint64 ps)
 	{
 		switch (ps)
@@ -92,6 +124,7 @@ namespace BotwShadowRT
 		case 0xd3311f77a58ed122ULL: case 0xa30a00d7fa95056cULL: case 0x63d02b1bb11a30a2ULL:
 		case 0x75e86577bdc1e185ULL: case 0x22b25b8f1006fb50ULL: case 0x22ad3b8f10177b50ULL:
 		case 0x22ad3b8f1006fb50ULL:
+		case 0xa4db7b23fa220b25ULL: // T1 alpha-tested mesh entering the second solar cascade
 			return true;
 		default:
 			return vertexOpacity(vs);
@@ -120,7 +153,14 @@ namespace BotwShadowRT
 			patched.replace(pos, sample.size(), "labSolarVisibility(");
 		}
 		if (patched.find(sample, pos) != std::string::npos) return false;
-		patched.insert(main, R"glsl(
+		// BOTW Graphics ships this pass as GLSL 4.20. A storage block
+		// needs 4.30. Change only the instrumented copy of that shader.
+		const auto version = patched.find("#version 420");
+		if (version < main) patched.replace(version, 12, "#version 430");
+		std::string helper = R"glsl(
+#ifdef AUDIT_MAPS
+layout(set=2, binding=1, std430) buffer SolarAudit { uint audit[]; };
+#endif
 layout(set=2, binding=0, std430) readonly buffer SolarMask { uint solar[]; };
 layout(push_constant) uniform SolarSize { uvec4 resolution; };
 float labSolarVisibility(vec4 coord)
@@ -128,16 +168,28 @@ float labSolarVisibility(vec4 coord)
 	// Take the implicit-derivative sample before divergent per-pixel branches.
 	float nativeVisibility = texture(textureUnitPS8, coord);
 	if (resolution.x != 0u) {
-		uvec2 p = uvec2(gl_FragCoord.xy * vec2(resolution.xy) / vec2(resolution.zw));
+		uvec2 p = uvec2(gl_FragCoord.xy * vec2(resolution.xy) / vec2(resolution.z & 0x7fffffffu,resolution.w));
 		if (all(lessThan(p, resolution.xy))) {
-			uint value = solar[p.y * resolution.x + p.x] & 3u;
-			if (value == 1u) return 0.0;
-			if (value == 2u) return 1.0;
+#ifdef AUDIT_MAPS
+			// Record the actual five T8 comparisons before replacement.
+			if ((resolution.z & 0x80000000u) != 0u)
+				atomicOr(audit[p.y * resolution.x + p.x], nativeVisibility < .5 ? 0x40000000u : 0x80000000u);
+#endif
+			uint value = solar[p.y * resolution.x + p.x];
+			float visibility = float(value & 255u) / 255.0;
+			float fade = float((value >> 8) & 127u) / 127.0;
+			// Keep ray hits even at the edge of the captured geometry. Only
+			// the ability of a miss to remove a map shadow needs to fade.
+			float coverage = float((value >> 16) & 127u) / 127.0;
+			float hybrid = mix(min(nativeVisibility, visibility), visibility, coverage);
+			return mix(nativeVisibility, hybrid, fade);
 		}
 	}
 	return nativeVisibility;
 }
-)glsl");
+)glsl";
+		if (auditMaps) helper.insert(0, "#define AUDIT_MAPS\n");
+		patched.insert(main, helper);
 		source.swap(patched);
 		return true;
 	}
@@ -193,13 +245,27 @@ float labSolarVisibility(vec4 coord)
 
 		void enable(VkPhysicalDevice gpu, uint64 title, const VkQueueFamilyProperties& family, VkDeviceCreateInfo& info, std::vector<const char*>& extensions)
 		{
-			feedback = tracing = diagnostics = cutouts = benchmark = false;
+			feedback = tracing = diagnostics = cutouts = onlyRays = profile = auditMaps = false;
 			if (!BotwRtxMode::IsBotw(title))
 				return;
 			const auto flag = std::getenv("CEMU_BOTW_SHADOW_CAPTURE");
 			diagnostics = flag && std::string_view(flag) == "1";
 			const auto mode = std::getenv("CEMU_BOTW_SHADOW_RT");
-			const bool requested = BotwShadows::Read().enabled && (!mode || std::string_view(mode) != "0");
+			const auto settings = BotwShadows::Read();
+			const bool requested = settings.trace() && (!mode || std::string_view(mode) != "0");
+			if (settings.trace())
+				BotwShadows::status = requested ? BotwShadows::Status::Unsupported : BotwShadows::Status::Disabled;
+			if (settings.trace() && !requested)
+				cemuLog_log(LogType::Force, "BOTW shadows: Ray Query disabled for this session, using shadow maps");
+			const auto timing = std::getenv("CEMU_BOTW_SHADOW_PROFILE");
+			profile = timing && std::string_view(timing) == "1";
+			timestampPeriod = 0;
+			if (profile && family.timestampValidBits == 64)
+			{
+				VkPhysicalDeviceProperties props{};
+				vkGetPhysicalDeviceProperties(gpu, &props);
+				timestampPeriod = props.limits.timestampPeriod;
+			}
 			if (!diagnostics && !requested)
 				return;
 
@@ -231,14 +297,16 @@ float labSolarVisibility(vec4 coord)
 				limits.maxTransformFeedbackBufferDataSize >= 32 && limits.maxTransformFeedbackBufferDataStride >= 32;
 			cutouts = diagnostics && uvFeedback;
 			onlyRays = diagnostics && mode && std::string_view(mode) == "only";
-			const auto bench = std::getenv("CEMU_BOTW_SHADOW_BENCH");
-			benchmark = diagnostics && bench && std::string_view(bench) == "1";
 			constexpr const char* required[] = { VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
 				VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME };
 			VkFormatProperties positions{};
 			vkGetPhysicalDeviceFormatProperties(gpu, VK_FORMAT_R32G32B32_SFLOAT, &positions);
+			const auto& caps = props.properties.limits;
+			const uint32 buffers = 3u + (settings.temporal() ? 3u : 0u) + uint32(diagnostics);
+			const auto storage = std::min(caps.maxPerStageDescriptorStorageBuffers, caps.maxDescriptorSetStorageBuffers);
 			if (requested && props.properties.apiVersion >= VK_API_VERSION_1_2 && std::ranges::all_of(required, has) &&
-				(family.queueFlags & VK_QUEUE_COMPUTE_BIT) && props.properties.limits.maxStorageBufferRange >= 48u * 1024 * 1024 &&
+				(family.queueFlags & VK_QUEUE_COMPUTE_BIT) && storage >= buffers &&
+				caps.maxStorageBufferRange >= (settings.temporal() ? 96u : 48u) * 1024 * 1024 &&
 				(positions.bufferFeatures & VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR))
 			{
 				VkPhysicalDeviceAccelerationStructurePropertiesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
@@ -250,12 +318,12 @@ float labSolarVisibility(vec4 coord)
 				addresses.pNext = &indexing;
 				vkGetPhysicalDeviceFeatures2(gpu, &features);
 				if (rays.rayQuery && structures.accelerationStructure && addresses.bufferDeviceAddress &&
-					as.maxPrimitiveCount >= MaxTrianglesByGroup[Deformed] && as.maxInstanceCount >= GroupCount && as.maxGeometryCount >= 1)
+					as.maxPrimitiveCount >= MaxTrianglesByGroup[settings.farCascade() ? FarOpaque : Deformed] &&
+					as.maxInstanceCount >= (settings.farCascade() ? GroupCount : FarOpaque) && as.maxGeometryCount >= 1)
 				{
-					const auto& caps = props.properties.limits;
-					cutouts = indexing.shaderSampledImageArrayNonUniformIndexing && uvFeedback && caps.maxPerStageDescriptorSamplers > MaxMaterials &&
+					cutouts = storage > buffers && indexing.shaderSampledImageArrayNonUniformIndexing && uvFeedback && caps.maxPerStageDescriptorSamplers > MaxMaterials &&
 						caps.maxPerStageDescriptorSampledImages > MaxMaterials && caps.maxDescriptorSetSamplers > MaxMaterials &&
-						caps.maxDescriptorSetSampledImages > MaxMaterials && caps.maxPerStageResources >= MaxMaterials + 6;
+						caps.maxDescriptorSetSampledImages > MaxMaterials && caps.maxPerStageResources >= MaxMaterials + 11;
 					// Only request the bits used. All counts are known at record time.
 					indexing = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES, &xfb};
 					indexing.shaderSampledImageArrayNonUniformIndexing = cutouts;
@@ -276,6 +344,11 @@ float labSolarVisibility(vec4 coord)
 
 	inline void connect(VkDevice device, VulkanRenderer& r)
 	{
+		if (profile)
+		{
+			timestamp = reinterpret_cast<PFN_vkCmdWriteTimestamp>(vkGetDeviceProcAddr(device, "vkCmdWriteTimestamp"));
+			queryResults = reinterpret_cast<PFN_vkGetQueryPoolResults>(vkGetDeviceProcAddr(device, "vkGetQueryPoolResults"));
+		}
 		if (!feedback)
 			return;
 #define SHADOW_PROC(name, func) name = reinterpret_cast<PFN_##func>(vkGetDeviceProcAddr(device, #func))
@@ -299,7 +372,9 @@ float labSolarVisibility(vec4 coord)
 		feedback = bindFeedback && beginFeedback && endFeedback && (!diagnostics || (beginQuery && endQuery && queryResults));
 		tracing = tracing && feedback && getAddress && getASAddress && createAS && destroyAS && getSizes && buildAS && createVisibility(r);
 		feedback = feedback && (tracing || diagnostics);
-		cemuLog_log(LogType::Force, "BOTW shadow geometry: XFB={} capture={} RayQuery={} only={} alpha={} benchmark={}", feedback, diagnostics, tracing, onlyRays, cutouts, benchmark);
+		if (tracing) BotwShadows::status = BotwShadows::Status::Waiting;
+		cemuLog_log(LogType::Force, "BOTW shadow geometry: XFB={} capture={} RayQuery={} only={} alpha={} audit={}",
+			feedback, diagnostics, tracing, onlyRays, cutouts, auditMaps);
 	}
 	void shutdown();
 }

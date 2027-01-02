@@ -42,6 +42,7 @@ bin/screenshots/*
 bin/dump/*
 bin/cafeLibs/*
 bin/portable/*
+bin/rtx-last-model.txt
 bin/RTX40MFG-UI*.ini
 bin/RTXMFG-*.log
 bin/RTXMFG-Universal.status.json

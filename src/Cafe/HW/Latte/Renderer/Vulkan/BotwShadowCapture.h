@@ -143,8 +143,8 @@ namespace BotwShadowRT
 		}
 	};
 
-	// A diagnostic mesh signature, independent of the pass and its shaders.
-	// Different LODs can have different signatures. Never use this as a cache key.
+	// Mesh signature for matching draws in capture reports.
+	// This never establishes that vertices or transforms are static.
 	struct Draw
 	{
 		uint32 index, base, firstInstance, count, instances;
@@ -175,6 +175,8 @@ namespace BotwShadowRT
 		struct Observation { uint64 mesh, vs, ps; int layer; };
 		std::vector<Observation> observedDraws;
 		uint32 used[GroupCount]{}, reservedUV{}, omitted{}, probes{};
+		uint32 incomplete{}, capturedLayers{};
+		uint32 completeLayers() const { return cutouts && !skipped ? capturedLayers & ~incomplete & 3u : 0u; }
 		Light lights[3];
 		uint64 observed = ~0ull, frame{}, pending{};
 		uint64 solarFrame = ~0ull;
@@ -218,6 +220,16 @@ namespace BotwShadowRT
 		bool prepare(VulkanRenderer& r, VkCommandBuffer cmd, CachedFBOVk* fb, PipelineInfo* pipeline,
 					 Draw draw, bool continued)
 		{
+			// Native A/B baseline: no XFB, no instrumented vertex shaders.
+			if (profile && !tracing && meter.frame != LatteGPUState.frameCounter && fb && fb->hasDepthBuffer() &&
+				fb->depthBuffer.texture && fb->depthBuffer.texture->firstSlice == 0 &&
+				fb->depthBuffer.texture->baseTexture->format == Latte::E_GX2SURFFMT::R16_UNORM &&
+				pipeline->pixelShader && pipeline->pixelShader->baseHash == 0x2364006f2b86ab25ULL &&
+				opaque(pipeline->vertexShader->baseHash))
+			{
+				r.draw_endRenderPass();
+				meter.begin(r, cmd, LatteGPUState.frameCounter, false);
+			}
 			if (!feedback || failed || (scene.failed && !diagnostics)) return false;
 			const uint64 now = LatteGPUState.frameCounter;
 			if (observed != now)
@@ -244,13 +256,12 @@ namespace BotwShadowRT
 					materials.clear();
 					observedDraws.clear();
 					std::fill_n(used, GroupCount, 0);
-					target = reserved = reservedUV = probes = omitted = skipped = width = height = colorFormat = depthFormat = 0;
+					capturedLayers = incomplete = target = reserved = reservedUV = probes = omitted = skipped = width = height = colorFormat = depthFormat = 0;
 					for (auto& light : lights) light = {};
 					matched = false;
 				}
 			}
 			if (!recording || matched || !fb || !fb->hasDepthBuffer() || !pipeline->pixelShader) return false;
-			if (!dump && !pipeline->vertexShaderVk->capturesShadowClip) return false;
 			const auto* z = fb->depthBuffer.texture;
 			const auto vs = pipeline->vertexShader->baseHash, ps = pipeline->pixelShader->baseHash;
 			if (dump && z && z == BotwMotion::depth && fb->calculateNumColorBuffers() && observedDraws.size() < 16384)
@@ -266,10 +277,21 @@ namespace BotwShadowRT
 			const auto layer = uint32(z->firstSlice);
 			auto& light = lights[layer];
 			const auto* reg = LatteGPUState.contextRegister + mmSQ_VTX_UNIFORM_BLOCK_START + 7;
-			if (!dump && layer > 1) return false;
+			const bool wanted = layer < 2 || BotwShadows::active.farCascade();
+			if (!dump && !wanted) return false;
+			// Do not promote a clear ray to lit if the rasterizer drew a
+			// caster we could not capture, including the pond's 3D discard.
+			// Terrain stitching and the depth clear are not solid casters.
+			const bool probe = inspectOnly(vs);
+			struct Coverage
+			{
+				uint32& incomplete;
+				uint32 bit;
+				~Coverage() { incomplete |= bit; }
+			} coverage{incomplete, !probe && vs != 0x1fe27b81a821ccc8ULL &&
+				!fb->calculateNumColorBuffers() && reg[1] == 2335 ? 1u << layer : 0u};
 			// The depth clear leaves the previous layer's B1 in the registers.
 			// Only a verified caster can establish this cascade's light matrix.
-			const bool probe = inspectOnly(vs);
 			const bool caster = !pipeline->geometryShader && pipeline->vertexShaderVk->capturesShadowClip && !fb->calculateNumColorBuffers() &&
 				(!probe || (dump && light.block));
 			if (!caster && (!dump || !light.block)) return false;
@@ -278,13 +300,14 @@ namespace BotwShadowRT
 			const uint64 mesh = dump ? draw.signature(pipeline->fetchShader) : 0;
 			if (dump && observedDraws.size() < 16384) observedDraws.push_back({mesh, vs, ps, int(layer)});
 			if (!caster) return false;
-			const Group group = hasUV(vs) ? Cutout : rigid(vs) ? Rigid : Deformed;
+			const Group group = layer == 2 ? (hasUV(vs) ? FarCutout : FarOpaque) :
+				hasUV(vs) ? Cutout : rigid(vs) ? Rigid : Deformed;
 			const bool composite = vertexOpacity(vs);
 			const bool twoTextures = ps == 0x2df034c8b3dd7b07ULL;
 			const int unit = alphaUnit(ps);
 			const auto& alpha = LatteGPUState.contextNew.SX_ALPHA_TEST_CONTROL;
-			const float threshold = group == Cutout ? LatteGPUState.contextNew.SX_ALPHA_REF.get_ALPHA_TEST_REF() : 0.f;
-			if (group == Cutout)
+			const float threshold = alphaGroup(group) ? LatteGPUState.contextNew.SX_ALPHA_REF.get_ALPHA_TEST_REF() : 0.f;
+			if (alphaGroup(group))
 			{
 				if (!cutouts || unit < 0 || (unit == 0) != composite || !pipeline->pixelShaderVk->shadowAlphaTest ||
 					pipeline->pixelShader->resourceMapping.getTextureCount() != (twoTextures ? 2 : 1) ||
@@ -299,13 +322,14 @@ namespace BotwShadowRT
 			if (count < 3 || !instances || (mode != Mode::TRIANGLES && mode != Mode::TRIANGLE_STRIP && mode != Mode::TRIANGLE_FAN))
 				return false;
 			uint64 capacity = uint64(mode == Mode::TRIANGLES ? count / 3 : count - 2) * instances;
-			const bool included = !probe && layer < 2 && mode == Mode::TRIANGLES && capacity <= MaxTrianglesByGroup[group] - used[group];
-			if (!included && !probe && layer < 2) ++omitted;
+			const bool included = !probe && wanted && mode == Mode::TRIANGLES && capacity <= groupLimit(group) - used[group] &&
+				(!alphaGroup(group) || capacity * (composite ? 4 : 1) + reservedUV <= uvLimit());
+			if (!included && !probe && wanted) ++omitted;
 			if (!dump && !included) return false;
 			const uint32 stride = composite ? 4 : 1;
-			const uint32 maxUV = dump ? MaxTriangles : MaxTrianglesByGroup[Cutout];
-			if (capacity > (dump ? MaxTriangles : MaxRayTriangles) - reserved || batches.size() >= MaxDraws ||
-				(group == Cutout && capacity > (maxUV - reservedUV) / stride))
+			const uint32 maxUV = dump ? MaxTriangles : uvLimit();
+			if (capacity > (dump ? MaxTriangles : triangleLimit()) - reserved || batches.size() >= MaxDraws ||
+				(alphaGroup(group) && capacity > (maxUV - reservedUV) / stride))
 			{
 				if (!skipped && !dump && diagnostics && frame % 120 == 0)
 					cemuLog_log(LogType::Force, "BOTW RayQuery capacity reached, falling back for remaining draws");
@@ -325,13 +349,14 @@ namespace BotwShadowRT
 				}
 				target = address;
 				r.draw_endRenderPass();
+				meter.begin(r, cmd, frame, dump);
 				// Previous frame may still be reading its feedback, vertices or mask.
 				memoryBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
 					VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT, VK_ACCESS_TRANSFORM_FEEDBACK_WRITE_BIT_EXT);
 				if (dump) vkCmdResetQueryPool(cmd, queries, 0, MaxDraws);
 			}
 			uint32 material = 0;
-			if (group == Cutout)
+			if (alphaGroup(group))
 			{
 				material = materials.find(r.m_state.activePixelDS, pipeline->pixelShader,
 					r.m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + unit], unit);
@@ -348,8 +373,13 @@ namespace BotwShadowRT
 			}
 			batches.push_back({vs, ps, layer, uint32(mode), count, instances, reserved, uint32(capacity), continued,
 				group, reservedUV, material, threshold, included, mesh});
-			if (included) used[group] += uint32(capacity);
-			if (group == Cutout) reservedUV += uint32(capacity * stride);
+			if (included)
+			{
+				coverage.bit = 0;
+				capturedLayers |= 1u << layer;
+				used[group] += uint32(capacity);
+			}
+			if (alphaGroup(group)) reservedUV += uint32(capacity * stride);
 			reserved += uint32(capacity);
 			if (dump) pending = r.GetCurrentCommandBufferId();
 			return true;
@@ -361,7 +391,7 @@ namespace BotwShadowRT
 			const VkBuffer buffers[] = {source().buffer, coordinates().buffer};
 			const VkDeviceSize offsets[] = {batch.first * 48ull, batch.uvFirst * 24ull};
 			const VkDeviceSize sizes[] = {batch.capacity * 48ull, batch.capacity * 24ull * batch.uvStride()};
-			bindFeedback(cmd, 0, batch.group == Cutout ? 2 : 1, buffers, offsets, sizes);
+			bindFeedback(cmd, 0, alphaGroup(batch.group) ? 2 : 1, buffers, offsets, sizes);
 			if (dump) beginQuery(cmd, queries, uint32(batches.size() - 1), 0, 0);
 			beginFeedback(cmd, 0, 0, nullptr, nullptr);
 		}
@@ -394,8 +424,16 @@ namespace BotwShadowRT
 			return shadow && shadow->baseTexture && uint32(shadow->baseTexture->physAddress) == target;
 		}
 
-		void lighting(VulkanRenderer& r, VkCommandBuffer cmd, LatteTextureViewVk* shadow)
+		void lighting(VulkanRenderer& r, VkCommandBuffer cmd, LatteTextureViewVk* shadow, bool patched)
 		{
+			using namespace BotwShadows;
+			if (!tracing && profile && meter.open && !meter.measuring)
+			{
+				meter.startLighting(r, cmd);
+				meter.endDispatch(cmd, false);
+			}
+			if (tracing && (!matched || !recording) && (!patched || scene.failed || failed || !recording || batches.empty() || !matches(shadow)))
+				status = !patched ? Status::Shader : (scene.failed || failed) ? Status::Scene : Status::Waiting;
 			if (recording && dump && !matched && (batches.empty() || !matches(shadow)) && frame % 120 == 0)
 				cemuLog_log(LogType::Force, "BOTW shadow capture: unmatched draws={} z={:x} t8={:x}", batches.size(), target, shadow && shadow->baseTexture ? uint32(shadow->baseTexture->physAddress) : 0);
 			if (!recording || matched) return;
@@ -407,8 +445,14 @@ namespace BotwShadowRT
 			if (batches.empty() || !matches(shadow)) return;
 			r.draw_endRenderPass();
 			matched = true;
-			if (tracing)
-				hasMask = scene.dispatch(r, cmd, source(), coordinates(), materials, batches, used, lights, r.m_state.currentViewport, dump);
+			if (tracing && patched)
+			{
+				meter.startLighting(r, cmd);
+				hasMask = scene.dispatch(r, cmd, source(), coordinates(), materials, batches, used, lights,
+					r.m_state.currentViewport, dump, completeLayers());
+				meter.endDispatch(cmd, hasMask);
+				status = hasMask ? Status::Soft : Status::Scene;
+			}
 			materials.releaseReferences();
 			if (!dump) return;
 			memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT, VK_ACCESS_TRANSFORM_FEEDBACK_WRITE_BIT_EXT,
@@ -428,6 +472,9 @@ namespace BotwShadowRT
 			// depth tracked with the main camera, before lighting consumes it.
 			auto v = r.m_state.currentViewport;
 			cemuLog_log(LogType::Force, "BOTW lighting viewport {} {} {} {}, camera {}x{}", v.x, v.y, v.width, v.height, BotwMotion::W, BotwMotion::H);
+			sint32 mapWidth, mapHeight;
+			shadow->GetBaseImage()->GetEffectiveSize(mapWidth, mapHeight, 0);
+			cemuLog_log(LogType::Force, "BOTW solar T8 effective size {}x{}", mapWidth, mapHeight);
 			auto* depth = BotwMotion::depth;
 			if (!depth || BotwMotion::frame != frame)
 			{
@@ -445,7 +492,7 @@ namespace BotwShadowRT
 			sint32 w, h;
 			tex->GetEffectiveSize(w, h, 0);
 			if (w <= 0 || h <= 0 || uint64(w) * h > 16 * 1024 * 1024) return;
-			const uint64 bytes = uint64(w) * h * 12 + 4 + (hasMask ? scene.probeCount * 12 : 0);
+			const uint64 bytes = uint64(w) * h * 16 + 4 + (hasMask ? scene.probeCount * 12 : 0);
 			if (pixels.size < bytes)
 			{
 				pixels.release(device);
@@ -455,11 +502,24 @@ namespace BotwShadowRT
 			height = h;
 			depthFormat = uint32(format);
 			copyImage(r, cmd, tex, true);
-			if (hasMask)
+		}
+
+		void finishLighting(VulkanRenderer& r, VkCommandBuffer cmd)
+		{
+			meter.finish(cmd);
+			if (recording && dump && matched && width && hasMask)
 			{
+				r.draw_endRenderPass();
+				if (auditMaps)
+					memoryBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+						VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+				pending = r.GetCurrentCommandBufferId();
 				probes = scene.probeCount;
 				VkBufferCopy copy{0, area() * 8, area() * 4 + 4 + probes * 12};
-				vkCmdCopyBuffer(cmd, scene.mask.buffer, pixels.buffer, 1, &copy);
+				vkCmdCopyBuffer(cmd, scene.diagnostic.buffer, pixels.buffer, 1, &copy);
+				VkBufferCopy visibility{0, copy.dstOffset + copy.size, area()*4};
+				vkCmdCopyBuffer(cmd, scene.mask.buffer, pixels.buffer, 1, &visibility);
+				r.barrier_bufferRange<VulkanRenderer::TRANSFER_WRITE, VulkanRenderer::HOST_READ>(pixels.buffer, visibility.dstOffset, visibility.size);
 				r.barrier_bufferRange<VulkanRenderer::TRANSFER_WRITE, VulkanRenderer::HOST_READ>(pixels.buffer, copy.dstOffset, copy.size);
 			}
 		}
@@ -529,10 +589,10 @@ namespace BotwShadowRT
 				log << "D\t" << b.layer << '\t' << std::hex << b.vs << '\t' << b.ps << std::dec << '\t' << b.topology
 					<< '\t' << b.count << '\t' << b.instances << '\t' << b.continued << '\t' << written << '\t' << needed
 					<< '\t' << b.group << '\t' << b.included << '\t' << std::hex << b.mesh << '\t'
-					<< (b.group == Cutout ? materials.entries[b.primary()].address : 0) << std::dec << '\t' << b.threshold
+					<< (alphaGroup(b.group) ? materials.entries[b.primary()].address : 0) << std::dec << '\t' << b.threshold
 					<< '\t' << b.uvStride() << '\t' << std::hex << (b.secondary() ? materials.entries[b.secondary()-1].address : 0) << std::dec << '\n';
 				data.write(reinterpret_cast<const char*>(vertices), written * 48);
-				if (b.group == Cutout)
+				if (alphaGroup(b.group))
 					data.write(static_cast<const char*>(uv.mapped) + 24ull * b.uvFirst, written * 24 * b.uvStride());
 			}
 			const auto& inverse = lights[b.layer].inverse;
@@ -563,21 +623,30 @@ namespace BotwShadowRT
 		if (dump)
 		{
 			log << "S\t" << total << '\t' << invalid << '\t' << overflow << '\t' << skipped << '\t' << (hasMask && width)
-				<< '\t' << omitted << '\t' << inactive << '\t' << probes << '\n';
+				<< '\t' << omitted << '\t' << inactive << '\t' << probes << '\t' << BotwShadows::active.rayDistance
+				<< '\t' << (BotwShadows::active.trace() ? BotwShadows::active.samples : 1)
+				<< '\t' << (BotwShadows::active.trace() ? BotwShadows::active.radius : 0) << '\t' << completeLayers() << '\n';
 			if (hasMask && width)
 			{
-				auto* result = static_cast<const uint32*>(pixels.mapped) + area() * 2;
-				data.write(reinterpret_cast<const char*>(result), area() * 4);
-				if (probes) data.write(reinterpret_cast<const char*>(result + area() + 1), probes * 12);
-				uint32 hits = 0, alphaHits = 0, through = 0;
+				auto* result = static_cast<uint32*>(pixels.mapped) + area() * 2;
+				auto* visibility = result + area() + 1 + probes*3;
+				uint32 hits = 0, alphaHits = 0, through = 0, trusted = 0, partial = 0;
 				for (uint64 i = 0; i < area(); ++i)
 				{
+					const uint32 weight = unpackCoverage(result[i], visibility[i]);
+					partial += weight != 0 && weight != 127;
 					hits += (result[i] & 3u) == 1u;
-					alphaHits += (result[i] >> 3) > used[Rigid] + used[Deformed];
+					const uint32 face = (result[i] & 0x3fffffffu) >> 3;
+					const uint32 opaque = used[Rigid] + used[Deformed];
+					alphaHits += (face > opaque && face <= opaque + used[Cutout]) || face > opaque + used[Cutout] + used[FarOpaque];
+					trusted += (visibility[i] & 32768u) != 0;
 					through += (result[i] & 4u) != 0;
 				}
-				cemuLog_log(LogType::Force, "BOTW RayQuery test hit={} miss={} occluded={}/{} cutoutHits={} alphaRejectedRays={} omitted={}",
-					(result[area()] & 5) == 5, (result[area()] & 6) == 4, hits, area(), alphaHits, through, omitted);
+				data.write(reinterpret_cast<const char*>(result), area() * 4);
+				if (probes) data.write(reinterpret_cast<const char*>(result + area() + 1), probes * 12);
+				data.write(reinterpret_cast<const char*>(visibility), area()*4);
+				cemuLog_log(LogType::Force, "BOTW RayQuery test hit={} miss={} occluded={}/{} cutoutHits={} alphaRejectedRays={} omitted={} trusted={} partial={}",
+					(result[area()] & 5) == 5, (result[area()] & 6) == 4, hits, area(), alphaHits, through, omitted, trusted, partial);
 			}
 			data.close();
 			log.close();
@@ -589,7 +658,8 @@ namespace BotwShadowRT
 	void shutdown()
 	{
 		capture.release();
+		meter.release();
 		scene.release();
-		feedback = diagnostics = tracing = cutouts = benchmark = false;
+		feedback = diagnostics = tracing = cutouts = profile = auditMaps = false;
 	}
 }

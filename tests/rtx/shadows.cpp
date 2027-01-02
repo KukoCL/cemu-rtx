@@ -21,7 +21,7 @@ int main()
 	for (int distance : {50, 75, 100, 125, 150})
 	for (int filter : Filters)
 	{
-		Settings options{true, scale, filter, distance};
+		Settings options{scale, filter, distance};
 		auto source = fixture;
 		assert(PatchShader(source, true, options));
 		for (char axis : {'z', 'w'})
@@ -52,7 +52,7 @@ int main()
 	}
 	for (int filter : {3, 5, PCSS})
 	{
-		Settings options{true, 3, filter};
+		Settings options{3, filter};
 		auto missing = fixture.substr(0, fixture.rfind("texture("));
 		assert(!PatchShader(missing, true, options));
 		auto extra = fixture + "texture(textureUnitPS8, vec4(0));";

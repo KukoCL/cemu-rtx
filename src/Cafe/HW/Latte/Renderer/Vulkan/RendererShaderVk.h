@@ -34,6 +34,7 @@ public:
 	bool capturesShadowClip{};
 	bool shadowAlphaTest{};
 	bool usesShadowMask{};
+	bool shadowFallback{};
 	VkShaderModule& GetShaderModule() { return m_shader_module; }
 
 	static inline FSpinlock s_dependencyLock;
