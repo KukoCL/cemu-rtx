@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geometría 3D · Cemu RTX Lab</title>
+<style>
+* { box-sizing:border-box }
+html { color-scheme:dark; background:#0c1116; color:#eff7fb; font:15px/1.4 system-ui,sans-serif }
+body { margin:0; display:flex; min-height:100vh; min-height:100dvh; flex-direction:column }
+header,footer,.actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+header,footer { justify-content:space-between; padding:16px 3vw }
+small,output,footer { font:13px/1.6 ui-monospace,Consolas,monospace }
+small { color:#74efcc; text-transform:uppercase; letter-spacing:.08em }
+h1 { margin:0; font-size:clamp(23px,2.5vw,34px); letter-spacing:-.03em }
+button,select { background:#19232a; color:inherit; border:1px solid #35464f; border-radius:6px; padding:9px 12px; font:600 14px system-ui,sans-serif; cursor:pointer }
+select { font-family:ui-monospace,Consolas,monospace; max-width:86vw }
+label { display:flex; align-items:center; gap:6px; cursor:pointer }
+:focus-visible { outline:2px solid #ffbf72 }
+button:hover,select:hover { border-color:#74efcc }
+input { accent-color:#74efcc; width:16px; height:16px }
+main { flex:1; min-height:340px; position:relative; background:radial-gradient(ellipse at 50% 40%,#162b38,#0b1422); border-block:1px solid #29363d }
+canvas { position:absolute; width:100%; height:100%; cursor:grab; touch-action:none; outline-offset:-3px }
+canvas:active { cursor:grabbing }
+output { position:absolute; background:#071119dc; padding:6px 11px; border-radius:6px; pointer-events:none }
+#info { top:16px; left:3vw }
+#angle { bottom:16px; right:3vw }
+#scale { bottom:16px; left:3vw; text-align:center; padding:4px 0; border-bottom:2px solid #74efcc }
+#fail { position:absolute; inset:0; padding:36px; color:#ffbf72 }
+footer { color:#b4c4ce; gap:8px }
+@media (max-width:650px) { .actions { gap:8px } header,footer { padding-block:10px } footer { font-size:12px } }
+</style>
+</head>
+<body>
+<header>
+  <div><small id="title">Cemu RTX Lab</small><h1>Geometría 3D de BOTW</h1></div>
+  <div class="actions">
+    <label>Shader <select id="filter"><option value="-1">Todos los grupos</option></select></label>
+    <label><input type="checkbox" id="edges" checked>Aristas</label>
+    <button id="above">Cenital</button><button id="home">Restablecer</button>
+  </div>
+</header>
+<main>
+  <canvas tabindex="0" aria-label="Vista 3D de los triángulos de la primera cascada" aria-describedby="help"></canvas>
+  <output id="info"></output><output id="angle"></output><output id="scale"></output>
+  <p id="fail" hidden></p>
+</main>
+<footer>
+  <span id="help">Arrastra para girar · Mayús + arrastre para mover · Rueda para acercar · Flechas y +/− con el visor enfocado</span>
+  <span>Radio de selección de 25 unidades · Color por shader</span>
+</footer>
+<script id="capture" type="application/json">/*CAPTURE*/</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = document.querySelector('canvas');
+function start() {
+  const {groups,frame,axis,eye} = JSON.parse($('capture').textContent);
+  $('title').textContent = 'Cemu RTX Lab · Fotograma ' + frame + ' · Capa 0';
+  const gl = canvas.getContext('webgl2', {antialias:true, alpha:true});
+  if (!gl) throw Error('Se necesita WebGL 2 para mostrar esta vista.');
+  const shader = (type,source) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s,source);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const program = gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,`#version 300 es
+    layout(location=0) in vec3 pos;
+    uniform vec3 rightAxis, upAxis, viewAxis, center;
+    uniform vec2 scale;
+    out vec3 xyz, bary;
+    void main() {
+      vec3 offset = pos-center;
+      vec2 projected = vec2(dot(rightAxis,offset),dot(upAxis,offset));
+      gl_Position = vec4(projected*scale, -dot(viewAxis,offset)/128.0, 1.0);
+      xyz = pos;
+      bary = vec3(0.0);
+      bary[gl_VertexID % 3] = 1.0;
+    }`));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`#version 300 es
+    precision highp float;
+    in vec3 xyz, bary;
+    uniform vec3 color, sun;
+    uniform bool edges;
+    out vec4 result;
+    void main() {
+      vec3 n = normalize(cross(dFdx(xyz),dFdy(xyz)));
+      float light = 0.48 + 0.50 * max(dot(n,sun),0.0) + 0.16 * abs(n.y);
+      vec3 dist = bary / max(fwidth(bary), vec3(0.00001));
+      float edge = smoothstep(0.0,1.0,min(dist.x,min(dist.y,dist.z)));
+      result = vec4(color * light * (edges ? 0.48 + 0.52 * edge : 1.0), 1.0);
+    }`));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const uniform = name => gl.getUniformLocation(program,name);
+  const vec3 = (name,v) => gl.uniform3fv(uniform(name),v);
+  vec3('sun',axis);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enableVertexAttribArray(0);
+  const num = n => n.toLocaleString('es-ES');
+  groups.forEach((g,i) => {
+    const bytes = Uint8Array.from(atob(g.data), c => c.charCodeAt(0));
+    g.buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,g.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW);
+    $('filter').add(new Option(g.vs + ' · ' + num(g.count),i));
+  });
+  let yaw, pitch, center, span, right, up;
+  const rad = Math.PI/180;
+  const selected = () => groups[Number($('filter').value)];
+  function draw() {
+    const ratio = Math.min(2,window.devicePixelRatio || 1);
+    const w = Math.round(canvas.clientWidth*ratio), h = Math.round(canvas.clientHeight*ratio);
+    if (!w || !h) return;
+    if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+    gl.viewport(0,0,w,h);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const c = Math.cos(yaw*rad), s = Math.sin(yaw*rad);
+    const a = Math.cos(pitch*rad), b = Math.sin(pitch*rad);
+    right = [c,0,-s]; up = [-s*b,a,-c*b];
+    vec3('rightAxis',right); vec3('upAxis',up); vec3('viewAxis',[s*a,b,c*a]);
+    vec3('center',center);
+    gl.uniform2f(uniform('scale'),2*h/w/span,2/span);
+    gl.uniform1i(uniform('edges'),$('edges').checked ? 1 : 0);
+    let count = 0;
+    for (const g of (selected() ? [selected()] : groups)) {
+      gl.bindBuffer(gl.ARRAY_BUFFER,g.buffer);
+      gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+      vec3('color',g.color.map(x=>x/255));
+      gl.drawArrays(gl.TRIANGLES,0,3*g.count);
+      count += g.count;
+    }
+    $('info').textContent = num(count) + ' triángulos · Vista ortográfica';
+    $('angle').textContent = 'Giro ' + Math.round((yaw%360+360)%360) + '° · Elevación ' + Math.round(pitch) + '°';
+    const unit = 2**Math.floor(Math.log2(span*Math.min(.21*canvas.clientWidth,160)/canvas.clientHeight));
+    $('scale').style.width = unit*canvas.clientHeight/span + 'px';
+    $('scale').textContent = num(unit) + ' u';
+    $('info').title = center.map((x,i)=>(x+eye[i]).toFixed(2)).join(', ');
+  }
+  function reset() {
+    yaw=42; pitch=34;
+    const g = selected();
+    const aspect = Math.max(.3,canvas.clientWidth/canvas.clientHeight);
+    center = [0,-3.7,-1];
+    span = Math.max(22,38/aspect);
+    if (g) {
+      const [lo,hi] = g.bounds;
+      center = lo.map((x,i)=>(x+hi[i])/2);
+      span = Math.max(.5,1.12*Math.hypot(...lo.map((x,i)=>hi[i]-x)) / Math.min(1,aspect));
+    }
+    draw();
+  }
+  const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
+  function move(dx,dy,pan=false) {
+    if (pan) center = center.map((x,i)=>x + (up[i]*dy - right[i]*dx)*span/canvas.clientHeight);
+    else { yaw-=dx*.32; pitch=clamp(pitch+dy*.32,-90,90); }
+    draw();
+  }
+  function zoom(factor) { span=clamp(span*factor,.2,250); draw(); }
+  let drag;
+  canvas.onpointerdown = e => {
+    if (drag) return;
+    drag = {id:e.pointerId,x:e.clientX,y:e.clientY,pan:e.shiftKey || e.button===2};
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onlostpointercapture = () => { drag=null; };
+  canvas.oncontextmenu = e => e.preventDefault();
+  canvas.onpointermove = e => {
+    if (!drag || drag.id!==e.pointerId) return;
+    move(e.clientX-drag.x,e.clientY-drag.y,drag.pan);
+    drag.x=e.clientX; drag.y=e.clientY;
+  };
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? .035 : .0015),-.4,.4)));
+  },{passive:false});
+  canvas.onkeydown = e => {
+    if (e.key==='+' || e.key==='=') zoom(.8);
+    else if (e.key==='-') zoom(1.25);
+    else if (e.key==='Home') reset();
+    else if (e.key.startsWith('Arrow')) move(20*((e.key==='ArrowRight')-(e.key==='ArrowLeft')),
+                                             20*((e.key==='ArrowUp')-(e.key==='ArrowDown')),e.shiftKey);
+    else return;
+    e.preventDefault();
+  };
+  $('edges').onchange=draw;
+  $('filter').onchange=reset;
+  $('above').onclick=()=>{ yaw=0; pitch=90; draw(); };
+  $('home').onclick=reset;
+  reset();
+  new ResizeObserver(draw).observe(canvas);
+}
+try { start(); }
+catch (error) { $('fail').hidden=false; $('fail').textContent=error.message; }
+</script>
+</body>
+</html>

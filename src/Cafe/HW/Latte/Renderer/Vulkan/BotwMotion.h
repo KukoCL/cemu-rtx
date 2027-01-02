@@ -206,10 +206,11 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
         enabled=phase5 || (botw && fs::exists(ActiveSettings::GetUserDataPath("motion.on"),ec));
         if(!enabled) history=false;
     }
-    if(!enabled || !fb || last==frame) return false;
+    // The solar pass also needs the game camera when DLSS is off.
+    if((!enabled && !BotwShadowRT::feedback) || !fb || last==frame) return false;
     const auto size=fb->GetExtend();
     if(ps && ps->baseHash==0xf14bb57cd5c9cb77ULL)
-        return depth && size.width==BotwSL::outW && size.height==BotwSL::outH && fb->colorBuffer[0].texture;
+        return enabled && depth && size.width==BotwSL::outW && size.height==BotwSL::outH && fb->colorBuffer[0].texture;
     // Standalone motion/HUD probes have no Streamline session. Discover
     // their dimensions from the validated game camera before allocating.
     bool discover=!BotwSL::ready && !gpu.d && !depth;
@@ -222,7 +223,7 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
     if(reg[1]!=2335 || uint32(z->baseTexture->format)!=0x80e || z->firstMip || z->firstSlice ||
        z->dim!=Latte::E_DIM::DIM_2D || std::abs(v.width-size.width)>.01f || std::abs(std::abs(v.height)-size.height)>.01f || v.maxDepth==v.minDepth) return false;
     if(depth){
-        if(depth==z && fb->calculateNumColorBuffers()) recordPose(vs,index,count,base);
+        if(enabled && depth==z && fb->calculateNumColorBuffers()) recordPose(vs,index,count,base);
         return false;
     }
     float a[74];
@@ -250,7 +251,7 @@ inline bool observe(CachedFBOVk* fb,LatteDecompilerShader* ps,const VkViewport& 
     float scale=(half?1.f:2.f)/(v.maxDepth-v.minDepth);
     viewport={scale,(half?0.f:-1.f)-v.minDepth*scale,v.height<0?-1.f:1.f,0};
     depth=z;
-    if(fb->calculateNumColorBuffers()) recordPose(vs,index,count,base);
+    if(enabled && fb->calculateNumColorBuffers()) recordPose(vs,index,count,base);
     return false;
 }
 

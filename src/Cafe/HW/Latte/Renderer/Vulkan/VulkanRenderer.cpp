@@ -2,6 +2,7 @@
 #include "Cafe/HW/Latte/Renderer/HdrOutput.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "HdrGaming.h"
+#include "BotwShadowDevice.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/LatteTextureVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
@@ -39,10 +40,19 @@ struct FrameTiming {
     void end(Clock::time_point t,double& sum){
         if(enabled) sum+=std::chrono::duration<double,std::milli>(Clock::now()-t).count();
     }
+    Clock::time_point lastPresent{};
+    double maxInterval{};
     void report(){
+        if(enabled){
+            const auto now=Clock::now();
+            if(lastPresent!=Clock::time_point{})
+                maxInterval=std::max(maxInterval,std::chrono::duration<double,std::milli>(now-lastPresent).count());
+            lastPresent=now;
+        }
         if(enabled && ++frames==120){
-            cemuLog_log(LogType::Force,"RTX CPU ms fence={:.3f} acquire={:.3f} submit={:.3f} prev={:.3f} available={:.3f} present={:.3f} limit={:.3f} submits={:.1f}",
-                gpuWait/frames,acquire/frames,queue/frames,previous/frames,available/frames,present/frames,limit/frames,double(submits)/frames);
+            cemuLog_log(LogType::Force,"RTX CPU ms fence={:.3f} acquire={:.3f} submit={:.3f} prev={:.3f} available={:.3f} present={:.3f} limit={:.3f} submits={:.1f} maxInterval={:.3f}",
+                gpuWait/frames,acquire/frames,queue/frames,previous/frames,available/frames,present/frames,limit/frames,double(submits)/frames,maxInterval);
+            maxInterval=0;
             frames=submits=0;
             gpuWait=acquire=queue=previous=available=present=limit=0;
         }
@@ -840,8 +850,19 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	std::vector<const char*> used_extensions;
 	VkDeviceCreateInfo createInfo = CreateDeviceCreateInfo(queueCreateInfos, deviceFeatures, deviceExtensionFeatures, used_extensions);
 
+	BotwShadowRT::Features shadows;
+	const auto originalInfo = createInfo;
+	shadows.enable(m_physicalDevice, CafeSystem::GetForegroundTitleId(), families[m_indices.graphicsFamily], createInfo, used_extensions);
 	extern PFN_vkCreateDevice BotwDeviceSL();
 	VkResult result = BotwDeviceSL()(m_physicalDevice, &createInfo, nullptr, &m_logicalDevice);
+	if (result != VK_SUCCESS && BotwShadowRT::feedback)
+	{
+		BotwShadowRT::feedback = BotwShadowRT::tracing = false;
+		createInfo = originalInfo;
+		createInfo.ppEnabledExtensionNames = used_extensions.data();
+		cemuLog_log(LogType::Force, "BOTW shadows: retrying without optional features");
+		result = BotwDeviceSL()(m_physicalDevice, &createInfo, nullptr, &m_logicalDevice);
+	}
 	if (result != VK_SUCCESS)
 	{
 		cemuLog_log(LogType::Force, "Vulkan: Unable to create a logical device. Error {}", (sint32)result);
@@ -849,6 +870,8 @@ VulkanRenderer::VulkanRenderer() : Renderer(RendererAPI::Vulkan)
 	}
 
 	InitializeDeviceVulkan(m_logicalDevice);
+	BotwShadowRT::auditMaps = BotwShadowRT::diagnostics && BotwShadowRT::tracing && deviceFeatures.fragmentStoresAndAtomics;
+	BotwShadowRT::connect(m_logicalDevice, *this);
 	extern void BotwAttachSL(VkPhysicalDevice);
 	BotwAttachSL(m_physicalDevice);
 
@@ -983,8 +1006,6 @@ VulkanRenderer::~VulkanRenderer()
 		vkFreeDescriptorSets(m_logicalDevice, m_descriptorPool, freeVector.size(), freeVector.data());
 	}
 
-	vkDestroyDescriptorPool(m_logicalDevice, m_descriptorPool, nullptr);
-
 	for(auto& i : m_backbufferBlitPipelineCache)
 	{
 		vkDestroyPipeline(m_logicalDevice, i.second, nullptr);
@@ -1004,6 +1025,7 @@ VulkanRenderer::~VulkanRenderer()
 
 	// delete buffers
 	HdrOutput::format = HdrOutput::Format::SDR;
+	HdrOutput::displayPeak = 0;
 	HdrOutput::canCapture = false;
 	HdrOutput::latest.store(nullptr);
 	if (m_hdrCapture.mapped)
@@ -1021,6 +1043,7 @@ VulkanRenderer::~VulkanRenderer()
 	m_padSwapchainInfo = nullptr;
 	m_mainSwapchainInfo = nullptr;
 	extern void BotwMotionDevice(bool);
+	BotwShadowRT::shutdown();
 	BotwMotionDevice(false);
 
 	// clean up resources used for surface copy
@@ -1053,8 +1076,6 @@ VulkanRenderer::~VulkanRenderer()
 	if (m_commandPool != VK_NULL_HANDLE)
 		vkDestroyCommandPool(m_logicalDevice, m_commandPool, nullptr);
 
-	VKRObjectSampler::DestroyCache();
-
 	// destroy debug callback
 	if (m_debugCallback)
 	{
@@ -1064,6 +1085,11 @@ VulkanRenderer::~VulkanRenderer()
 
 	while(!m_destructionQueue.empty())
 		ProcessDestructionQueue();
+
+	// A sampled material may have held a game descriptor through shutdown.
+	// Its destructor frees the set from this pool and drops sampler references.
+	VKRObjectSampler::DestroyCache();
+	vkDestroyDescriptorPool(m_logicalDevice, m_descriptorPool, nullptr);
 
 	// destroy memory manager
 	memoryManager.reset();

@@ -31,8 +31,7 @@
 #include "config/LaunchSettings.h"
 #include "config/ActiveSettings.h"
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
-#include "config/BotwShadows.h"
-#include <wx/choicdlg.h>
+#include "BotwShadowsDialog.h"
 #include "BotwRtxDialog.h"
 #include "HdrSettingsDialog.h"
 #endif
@@ -971,21 +970,7 @@ void MainWindow::OnOptionsInput(wxCommandEvent& event)
 	const int id = event.GetId();
 	if (id == MAINFRAME_MENU_ID_RTX_SHADOWS)
 	{
-		wxArrayString modes;
-		modes.Add(_("Off"));
-		modes.Add(_(L"2×"));
-		modes.Add(_(L"3×"));
-		wxSingleChoiceDialog dialog(this, _("Breath of the Wild (Vulkan)\n\nIncrease shadow map resolution to reduce jagged edges.\nHigher resolutions use more GPU memory.\n\nThis overrides shadow settings in graphics packs."),
-			_("Projected shadows"), modes);
-		dialog.SetSelection(BotwShadows::Read());
-		if (dialog.ShowModal() == wxID_OK)
-		{
-			std::ofstream file(BotwShadows::Path());
-			file << dialog.GetSelection();
-			file.close();
-			if (!file)
-				wxMessageBox(_("Could not save shadow settings."), _("Projected shadows"), wxOK | wxICON_ERROR, this);
-		}
+		BotwShadows::Dialog(this, m_game_launched).ShowModal();
 		return;
 	}
 	if (id == MAINFRAME_MENU_ID_OPTIONS_HDR)
@@ -2516,7 +2501,7 @@ void MainWindow::RecreateMenu()
 
 #if BOOST_OS_WINDOWS && defined(ENABLE_VULKAN)
 	auto* rtxMenu = new wxMenu();
-	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_SHADOWS, _(L"Projected shadows…"))->Enable(!m_game_launched);
+	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_SHADOWS, _(L"Projected shadows…"));
 	rtxMenu->Append(MAINFRAME_MENU_ID_RTX_OPTIONS, _(L"DLSS options…"))->Enable(!m_game_launched);
 	rtxMenu->AppendSeparator();
 	if (!m_game_launched)

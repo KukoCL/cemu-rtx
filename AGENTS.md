@@ -8,3 +8,7 @@
 ## Ejecutar Cemu RTX
 
 Abre directamente `bin/Cemu_release.exe` después de compilar. Conserva los ajustes, perfiles y partidas de `bin/portable/`.
+
+## Pruebas dentro del juego
+
+Antes de probar una partida, guarda una copia de los perfiles de control actuales y cambia temporalmente los controles al teclado. Al terminar, incluso si falla la prueba, restaura los perfiles originales del GamePad, desactiva las teclas de prueba que hayas activado y comprueba que los perfiles coincidan con la copia. Si dejas Cemu abierto, reinícialo con los controles del GamePad restaurados.

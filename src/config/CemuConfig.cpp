@@ -138,7 +138,7 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 	hdrContrast = std::clamp(graphic.get("HdrContrast", 100), 50, 150);
 	hdrVibrance = std::clamp(graphic.get("HdrVibrance", 100), 0, 200);
 	hdrPeak = std::clamp(graphic.get("HdrPeak", 1000), 200, 4000);
-	hdrPaper = std::clamp(graphic.get("HdrPaper", 203), 80, std::min(500, int(hdrPeak)));
+	hdrPaper = std::clamp(graphic.get("HdrPaper", 203), 80, hdr10PlusGaming ? 500 : std::min(500, int(hdrPeak)));
 	overrideAppGammaPreference = graphic.get("OverrideAppGammaPreference", false);
 	overrideGammaValue = graphic.get("OverrideGammaValue", 2.2f);
 	if(overrideGammaValue < 0)

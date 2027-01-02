@@ -31,6 +31,10 @@ public:
 	static void Init();
 	static void Shutdown();
 
+	bool capturesShadowClip{};
+	bool shadowAlphaTest{};
+	bool usesShadowMask{};
+	bool shadowFallback{};
 	VkShaderModule& GetShaderModule() { return m_shader_module; }
 
 	static inline FSpinlock s_dependencyLock;
@@ -63,6 +67,7 @@ private:
 	StateSemaphore<COMPILATION_STATE> m_compilationState{ COMPILATION_STATE::NONE };
 
 	std::string m_glslCode;
+	std::unique_ptr<std::string> m_shadowOriginal;
 
 	void CreateVkShaderModule(std::span<uint32> spirvBuffer);
 

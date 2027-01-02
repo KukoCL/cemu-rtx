@@ -1,5 +1,6 @@
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
 #include "Cafe/HW/Latte/Core/FetchShader.h"
+#include "BotwShadowDevice.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineCompiler.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanPipelineStableCache.h"
 #include "Cafe/HW/Latte/Core/LatteShader.h"
@@ -891,6 +892,15 @@ bool PipelineCompiler::InitFromCurrentGPUState(PipelineInfo* pipelineInfo, const
 	pipelineLayoutInfo.pSetLayouts = descriptorSetLayout;
 	pipelineLayoutInfo.pPushConstantRanges = nullptr;
 	pipelineLayoutInfo.pushConstantRangeCount = 0;
+	VkPushConstantRange solarSize{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
+	if (m_vkPixelShader && m_vkPixelShader->usesShadowMask)
+	{
+		if (descriptorSetLayoutCount != 2 || !BotwShadowRT::visibilityLayout) return false;
+		descriptorSetLayout[2] = BotwShadowRT::visibilityLayout;
+		pipelineLayoutInfo.setLayoutCount = 3;
+		pipelineLayoutInfo.pPushConstantRanges = &solarSize;
+		pipelineLayoutInfo.pushConstantRangeCount = 1;
+	}
 
 	VkResult result = vkCreatePipelineLayout(vkRenderer->m_logicalDevice, &pipelineLayoutInfo, nullptr, &m_pipelineLayout);
 	if (result != VK_SUCCESS)

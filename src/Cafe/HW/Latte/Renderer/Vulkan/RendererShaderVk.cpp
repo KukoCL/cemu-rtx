@@ -1,4 +1,6 @@
 #include "config/BotwRtxMode.h"
+#include "BotwShadowDevice.h"
+#include "BotwWater.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/RendererShaderVk.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
 #include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
@@ -199,6 +201,33 @@ private:
 RendererShaderVk::RendererShaderVk(ShaderType type, uint64 baseHash, uint64 auxHash, bool isGameShader, bool isGfxPackShader, const std::string& glslCode)
 	: RendererShader(type, baseHash, auxHash, isGameShader, isGfxPackShader), m_glslCode(glslCode)
 {
+	// Packs may change cascade scale. Only instrument their lighting when
+	// the five original comparisons and sampler contract still match.
+	const bool solarPass = type == ShaderType::kFragment && BotwShadows::IsLightingPass(baseHash, auxHash);
+	if (isGameShader && (!isGfxPackShader || solarPass) && BotwShadowRT::feedback)
+	{
+		if (type == ShaderType::kVertex && BotwShadowRT::candidate(baseHash))
+		{
+			capturesShadowClip = BotwShadowRT::instrument(m_glslCode, baseHash);
+			if (BotwShadowRT::diagnostics)
+				cemuLog_log(LogType::Force, "BOTW shadow vertex {:016x} XFB={}", baseHash, capturesShadowClip);
+		}
+		if (type == ShaderType::kFragment && BotwShadowRT::alphaUnit(baseHash) >= 0)
+		{
+			const bool strict = BotwShadowRT::alphaUnit(baseHash) == 0;
+			shadowAlphaTest = glslCode.find(strict ? ".a > uf_alphaTestRef" : ".a >= uf_alphaTestRef") != std::string::npos;
+		}
+		if (solarPass && BotwShadowRT::tracing)
+		{
+			usesShadowMask = BotwShadowRT::patchLighting(m_glslCode);
+			cemuLog_log(LogType::Force, "BOTW solar visibility {:016x} patched={}", baseHash, usesShadowMask);
+		}
+		if (capturesShadowClip || usesShadowMask)
+		{
+			m_shadowOriginal = std::make_unique<std::string>(glslCode);
+			m_isGfxPackShader = true; // bypass reads and writes of the stock SPIR-V
+		}
+	}
 	// start async compilation
 	ShaderVkThreadPool.s_compilationQueueMutex.lock();
 	m_compilationState.setValue(COMPILATION_STATE::QUEUED);
@@ -261,6 +290,7 @@ void RendererShaderVk::CreateVkShaderModule(std::span<uint32> spirvBuffer)
 
 void RendererShaderVk::FinishCompilation()
 {
+	m_shadowOriginal.reset();
 	m_glslCode.clear();
 	m_glslCode.shrink_to_fit();
 }
@@ -294,16 +324,23 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 {
 	const bool compileWithDebugInfo = ((VulkanRenderer*)g_renderer.get())->IsTracingToolEnabled();
 	extern bool BotwJitterActive();
-	bool terrain = false;
-	if (m_isGameShader && !m_isGfxPackShader && GetType()==ShaderType::kFragment &&
-		(m_baseHash==0xfb2d0efc923bf516ULL || m_baseHash==0x583ea8604da62310ULL) && BotwJitterActive())
+	bool alignedReads = false;
+	if (m_isGameShader && !m_isGfxPackShader && GetType() == ShaderType::kFragment && BotwJitterActive())
 	{
-		terrain = FixTerrainReads(m_glslCode);
-		if(BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force,"RTX Lab terrain {:016x} pixel reads {}",m_baseHash,terrain);
+		if (m_baseHash == 0xfb2d0efc923bf516ULL || m_baseHash == 0x583ea8604da62310ULL)
+		{
+			alignedReads = FixTerrainReads(m_glslCode);
+			if (BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force, "RTX Lab terrain {:016x} pixel reads {}", m_baseHash, alignedReads);
+		}
+		else if (BotwWater::AlignReads(m_glslCode, m_baseHash))
+		{
+			alignedReads = true;
+			if (BotwRtxMode::Diagnostics()) cemuLog_log(LogType::Force, "RTX Lab water {:016x} pixel reads aligned", m_baseHash);
+		}
 	}
 
-	// try to retrieve SPIR-V module from cache
-	if (!terrain && s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
+	// Jitter-specific variants must never share SPIR-V with the stock shader.
+	if (!alignedReads && s_isLoadingShadersVk && (m_isGameShader && !m_isGfxPackShader) && s_spirvCache && !compileWithDebugInfo)
 	{
 		cemu_assert_debug(m_baseHash != 0);
 		uint64 h1, h2;
@@ -334,6 +371,17 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 		cemu_assert_debug(false);
 	}
 
+	// Retry the original if a future decompiler variant rejects an annotation.
+	// Keep the extra (unused) fragment layout stable for pipeline compiler workers.
+	const auto retryOriginal = [&] {
+		if (!m_shadowOriginal) return false;
+		capturesShadowClip = false;
+		shadowFallback = usesShadowMask;
+		m_glslCode = std::move(*m_shadowOriginal);
+		m_shadowOriginal.reset();
+		CompileInternal(isRenderThread);
+		return true;
+	};
 	glslang::TShader Shader(state);
 	const char* cstr = m_glslCode.c_str();
 	Shader.setStrings(&cstr, 1);
@@ -348,6 +396,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	if (!Shader.preprocess(&Resources, 450, ENoProfile, false, false, messagesPreprocess, &PreprocessedGLSL, Includer))
 	{
 		cemuLog_log(LogType::Force, fmt::format("GLSL Preprocessing Failed For {:016x}_{:016x}: \"{}\"", m_baseHash, m_auxHash, Shader.getInfoLog()));
+		if (retryOriginal()) return;
 		FinishCompilation();
 		return;
 	}
@@ -358,6 +407,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	if (!Shader.parse(&Resources, 100, false, messagesParseLink))
 	{
 		cemuLog_log(LogType::Force, fmt::format("GLSL parsing failed for {:016x}_{:016x}: \"{}\"", m_baseHash, m_auxHash, Shader.getInfoLog()));
+		if (retryOriginal()) return;
 		cemuLog_logDebug(LogType::Force, "GLSL source:\n{}", m_glslCode);
 		cemu_assert_debug(false);
 		FinishCompilation();
@@ -370,6 +420,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	if (!Program.link(messagesParseLink))
 	{
 		cemuLog_log(LogType::Force, fmt::format("GLSL linking failed for {:016x}_{:016x}: \"{}\"", m_baseHash, m_auxHash, Program.getInfoLog()));
+		if (retryOriginal()) return;
 		cemu_assert_debug(false);
 		FinishCompilation();
 		return;
@@ -378,6 +429,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	if (!Program.mapIO())
 	{
 		cemuLog_log(LogType::Force, fmt::format("GLSL linking failed for {:016x}_{:016x}: \"{}\"", m_baseHash, m_auxHash, Program.getInfoLog()));
+		if (retryOriginal()) return;
 		FinishCompilation();
 		return;
 	}
@@ -408,7 +460,7 @@ void RendererShaderVk::CompileInternal(bool isRenderThread)
 	//forceLogRemoveMe_printf("Shader GLSL-to-SPIRV compilation took %lfms Size %08x", timeDur, spirvBuffer.size()*4);
 
 	// store in cache, unless it got compiled with debug info or is a modified shader from a gfx pack
-	if (!terrain && s_spirvCache && m_isGameShader && m_isGfxPackShader == false && !compileWithDebugInfo)
+	if (!alignedReads && s_spirvCache && m_isGameShader && m_isGfxPackShader == false && !compileWithDebugInfo)
 	{
 		uint64 h1, h2;
 		GenerateShaderPrecompiledCacheFilename(m_type, m_baseHash, m_auxHash, h1, h2);
@@ -491,23 +543,26 @@ void RendererShaderVk::ShaderCacheLoading_Close()
     s_spirvCache = nullptr;
 }
 
-std::vector<uint32> BotwCompileMotion(const char* code)
+static std::vector<uint32> CompileCompute(const char* code, bool rayQuery)
 {
 	glslang::TShader shader(EShLangCompute);
 	shader.setStrings(&code, 1);
 	shader.setEnvInput(glslang::EShSourceGlsl, EShLangCompute, glslang::EShClientVulkan, 100);
-	shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_1);
-	shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
+	shader.setEnvClient(glslang::EShClientVulkan, rayQuery ? glslang::EShTargetVulkan_1_2 : glslang::EShTargetVulkan_1_1);
+	shader.setEnvTarget(glslang::EShTargetSpv, rayQuery ? glslang::EShTargetSpv_1_4 : glslang::EShTargetSpv_1_3);
 	constexpr auto resources = GetDefaultBuiltInResource();
 	auto flags = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
 	glslang::TProgram program;
 	program.addShader(&shader);
 	if (!shader.parse(&resources, 450, false, flags) || !program.link(flags))
 	{
-		cemuLog_log(LogType::Force, "BOTW motion GLSL {} {}", shader.getInfoLog(), program.getInfoLog());
+		cemuLog_log(LogType::Force, "BOTW compute GLSL {} {}", shader.getInfoLog(), program.getInfoLog());
 		return {};
 	}
 	std::vector<uint32> words;
 	glslang::GlslangToSpv(*program.getIntermediate(EShLangCompute), words);
 	return words;
 }
+
+std::vector<uint32> BotwCompileMotion(const char* code) { return CompileCompute(code, false); }
+std::vector<uint32> BotwCompileRayQuery(const char* code) { return CompileCompute(code, true); }
