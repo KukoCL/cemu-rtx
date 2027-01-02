@@ -1,6 +1,7 @@
 #pragma once
 #include "config/BotwShadows.h"
 #include "VulkanAPI.h"
+#include <limits>
 
 // Initialized on device creation, before the game shader cache is opened.
 // Shader workers only read these flags. Never persist an instrumented shader.
@@ -44,8 +45,28 @@ namespace BotwShadowRT
 	{
 		return groupLimit(Rigid) + groupLimit(Deformed) + groupLimit(Cutout) + groupLimit(FarOpaque) + groupLimit(FarCutout);
 	}
-	inline uint32 uvLimit() { return groupLimit(Cutout) + groupLimit(FarCutout); }
+	// One unit stores a vec2 per vertex. Instanced foliage exports two UV
+	// pairs and two more pairs for opacity factors. Budget for the full BLAS.
+	inline constexpr uint32 CompositeStride = 4;
+	inline uint32 uvLimit() { return CompositeStride * (groupLimit(Cutout) + groupLimit(FarCutout)); }
+	inline constexpr uint32 CompositeMaterial = 1u << 16;
+	inline constexpr uint32 StrictAlpha = 1u << 17;
 	inline constexpr uint32 MaxMaterials = 64;
+	static_assert(MaxMaterials < 256); // secondary texture index is one-based
+
+	// Transform feedback expands strips and fans into independent triangles.
+	// Degenerate triangles still consume slots. Restart indices do not.
+	template<typename Index>
+	inline uint32 stripTriangles(const Index* indices, uint32 count)
+	{
+		uint32 triangles = 0, run = 0;
+		for (uint32 i = 0; i < count; ++i)
+		{
+			if (indices[i] == std::numeric_limits<Index>::max()) run = 0;
+			else if (++run >= 3) ++triangles;
+		}
+		return triangles;
+	}
 	inline uint32 scratchAlignment{};
 	inline float timestampPeriod{};
 	inline PFN_vkGetBufferDeviceAddress getAddress{};
@@ -99,8 +120,8 @@ namespace BotwShadowRT
 		return vs == 0xc2fd4eb917682580ULL || vs == 0x6f5649a4b0d4153dULL || vs == 0x5189ae18041f74a8ULL;
 	}
 
-	// T0 uses Sem8.xy, vertex opacity and strict >. The other supported
-	// programs use Sem0.xy and >=. Volume/dither discards are excluded from RT.
+	// T0 uses Sem8.xy and vertex opacity. The other supported programs use
+	// Sem0.xy. Volume/dither discards are excluded from RT.
 	inline int alphaUnit(uint64 ps)
 	{
 		switch (ps)
@@ -111,6 +132,15 @@ namespace BotwShadowRT
 		case 0x1983ddb2b093a51fULL: return 1;
 		default: return -1;
 		}
+	}
+
+	// The guest chooses the comparison separately from the material layout.
+	inline VkCompareOp alphaComparison(std::string_view source)
+	{
+		const bool strict = source.find(".a > uf_alphaTestRef") != std::string_view::npos;
+		const bool inclusive = source.find(".a >= uf_alphaTestRef") != std::string_view::npos;
+		if (strict == inclusive) return VK_COMPARE_OP_NEVER;
+		return strict ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL;
 	}
 
 	inline bool hasUV(uint64 vs)

@@ -32,7 +32,7 @@ public:
 	static void Shutdown();
 
 	bool capturesShadowClip{};
-	bool shadowAlphaTest{};
+	VkCompareOp shadowAlphaTest{VK_COMPARE_OP_NEVER};
 	bool usesShadowMask{};
 	bool shadowFallback{};
 	VkShaderModule& GetShaderModule() { return m_shader_module; }

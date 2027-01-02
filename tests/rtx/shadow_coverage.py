@@ -37,7 +37,7 @@ def duplicates(frame):
     near = defaultdict(list)
     count = 0
     for b in sorted(frame.active, key=lambda v: v['layer']):
-        key = tuple(b[k] for k in ('mesh', 'vs', 'ps', 'texture', 'second', 'ref')) + (len(b['world']),)
+        key = tuple(b[k] for k in ('mesh', 'vs', 'ps', 'texture', 'second', 'ref', 'strict')) + (len(b['world']),)
         world = b['world']
         valid = b['keep'] & (world != world[:, :1]).any((1, 2))
         if b['layer'] == 0:
@@ -106,15 +106,15 @@ def check_materials(frame):
         valid = (status == 1) | (status == 2)
         assert np.isfinite(alpha[valid]).all() and np.isfinite(second[valid]).all()
         if b['uv'].shape[2] == 8:
-            factors = np.einsum('ijk,j->ik', b['uv'][:, :, 4:7], [.5, .25, .25])
+            factors = np.einsum('ijk,j->ik', b['uv'][:, :, 4:7], np.array([.5, .25, .25], dtype=np.float32))
             x, y, fade = factors.T
-            opacity = fade * np.clip(x*y*alpha*second, 0, 1)
-            expected = opacity > b['ref']
+            opacity = fade * np.clip(x * (y * (alpha * second)), 0, 1)
             kind = 'vertex opacity + two textures' if b['second'] != '0' else 'vertex opacity + one texture'
         else:
             opacity = alpha
-            expected = opacity >= b['ref']
             kind = 'simple alpha'
+        expected = opacity > b['ref'] if b['strict'] else opacity >= b['ref']
+        kind += ' >' if b['strict'] else ' >='
         for i in np.flatnonzero(valid & (expected != (status == 1)))[:5 - examples]:
             print(f'directed mismatch mesh={b["mesh"]} layer={b["layer"]} face={i} '
                   f'CPU alpha={opacity[i]:.8f} ref={b["ref"]} GPU blocked={status[i] == 1}')
@@ -187,6 +187,7 @@ def report(frame, output, track):
     excluded = Counter((vs, ps) for _, _, vs, ps in (near - traced).elements())
     print(f'near draws observed={sum(near.values())} traced={sum(traced.values())} '
           f'untraced by shader pair={dict(excluded)}')
+    topology = {4: 'triangles', 5: 'fan', 6: 'strip', 19: 'quads', 20: 'quad strip'}
     candidates = np.concatenate(frame.occluders)
     hits = np.bincount(frame.face.ravel()+1, minlength=len(candidates)+1)[1:]
     valid = np.concatenate([b['keep'] for b in frame.active])
@@ -200,11 +201,16 @@ def report(frame, output, track):
     palette = np.zeros((len(candidates)+1, 3), dtype=np.uint8)
     palette[0] = (13, 23, 38)
     instances = Counter()
+    cutouts = defaultdict(Counter)
     begin = 0
     for b in frame.active:
         kind = category(b, track)
         end = begin+len(b['world'])
         num_hits = int(hits[begin:end].sum())
+        if b['group'] in (2, 4):
+            stride = b['uv'].shape[2] // 2
+            key = (b['layer'], topology[b['mode']], stride, '>' if b['strict'] else '>=')
+            cutouts[key].update(draws=1, faces=end-begin, uv_slots=(end-begin)*stride, hits=num_hits)
         totals[kind].update(draws=1, slots=end-begin, hits=num_hits)
         palette[begin+1:end+1] = COLORS[kind]
         if b['instances'] > 1:
@@ -221,13 +227,22 @@ def report(frame, output, track):
         begin = end
     for kind, values in sorted(totals.items()):
         print(kind, dict(values))
+    for (layer, mode, stride, compare), values in sorted(cutouts.items()):
+        print(f'cutout layer={layer} mode={mode} stride={stride} alpha {compare} ref', dict(values))
     print('instance count to draw count', dict(instances))
     if frame.probes is not None:
         check_materials(frame)
     image = palette[frame.face+1]
     image[frame.rejected & (frame.face < 0)] = (96, 229, 227)
     Image.fromarray(image).save(output / f'{frame.number}-casters.png')
-    for kind in ('tracked', 'skinned', 'instanced'):
+    # Isolate cutouts even for animated or instanced meshes. The centre
+    # ray can reject one transparent candidate and still hit another face.
+    image.fill(0)
+    image[np.append(~frame.opaque, False)[frame.face]] = COLORS['foliage']
+    image[frame.rejected & (frame.face < 0)] = (96, 229, 227)
+    image[frame.rejected & (frame.face >= 0)] = (255, 164, 55)
+    Image.fromarray(image).save(output / f'{frame.number}-cutouts.png')
+    for kind in ('tracked', 'skinned', 'instanced', 'foliage', 'other cutout'):
         if totals[kind]['hits']:
             selected = (palette == COLORS[kind]).all(1)
             good, count = check_faces(frame, candidates, selected[frame.face+1])

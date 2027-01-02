@@ -73,16 +73,18 @@ bool blocks(uint face, vec2 bc) {
     uint m = uint(world[v+1].w);
     float ref = world[v+2].w;
     vec3 weights = vec3(1.-bc.x-bc.y,bc);
-    if ((m & 65536u) == 0u)
-        return opacity(m,interpolateUV(a,1u,weights)) >= ref;
-    // Instanced draws use Sem8.xy[zw] and three independently interpolated
-    // factors. The last factor is applied *after* the guest's saturation.
-    float alpha = opacity(m & 255u,interpolateUV(a,4u,weights));
-    uint second = (m >> 8) & 255u;
-    if (second != 0u) alpha *= opacity(second-1u,interpolateUV(a+1u,4u,weights));
-    vec2 factors = interpolateUV(a+2u,4u,weights);
-    float fade = interpolateUV(a+3u,4u,weights).x;
-    return fade*clamp(factors.x*(factors.y*alpha),0.,1.) > ref;
+    bool composite = (m & 65536u) != 0u;
+    float alpha = opacity(m & 255u,interpolateUV(a,composite ? 4u : 1u,weights));
+    if (composite) {
+        // Instanced draws use Sem8.xy[zw] and three independently interpolated
+        // factors. The last factor is applied *after* the guest's saturation.
+        uint second = (m >> 8) & 255u;
+        if (second != 0u) alpha *= opacity(second-1u,interpolateUV(a+1u,4u,weights));
+        vec2 factors = interpolateUV(a+2u,4u,weights);
+        float fade = interpolateUV(a+3u,4u,weights).x;
+        alpha = fade*clamp(factors.x*(factors.y*alpha),0.,1.);
+    }
+    return (m & 131072u) != 0u ? alpha > ref : alpha >= ref;
 }
 #ifdef MATERIAL_PROBES
 // One directed test per cutout, including objects outside the camera. Force

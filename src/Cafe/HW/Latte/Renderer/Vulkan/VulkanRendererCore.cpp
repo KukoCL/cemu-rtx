@@ -1646,7 +1646,8 @@ void VulkanRenderer::draw_execute_first(uint32 baseVertex, uint32 baseInstance, 
 	}
 	auto& shadowCapture = BotwShadowRT::capture;
 	const bool captureShadow = shadowCapture.prepare(*this, m_state.currentCommandBuffer, m_state.activeFBO,
-		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount, instanceCount}, false);
+		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount,
+			instanceCount, hostIndexType, indexAllocation.mem}, false);
 	const bool solarPass = (BotwShadowRT::feedback || BotwShadowRT::profile) && pixelShader &&
 		BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash);
 	if (solarPass)
@@ -1872,7 +1873,8 @@ void VulkanRenderer::draw_execute_continued(uint32 baseVertex, uint32 baseInstan
 	}
 	auto& shadowCapture = BotwShadowRT::capture;
 	const bool captureShadow = shadowCapture.prepare(*this, m_state.currentCommandBuffer, m_state.activeFBO,
-		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount, instanceCount}, true);
+		pipeline_info, {uint32(indexDataMPTR), baseVertex, baseInstance, hostIndexType == INDEX_TYPE::NONE ? count : hostIndexCount,
+			instanceCount, hostIndexType, indexAllocation.mem}, true);
 	const bool solarPass = (BotwShadowRT::feedback || BotwShadowRT::profile) && pixelShader &&
 		BotwShadows::IsLightingPass(pixelShader->baseHash, pixelShader->auxHash);
 	if (solarPass)

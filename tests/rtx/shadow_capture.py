@@ -48,8 +48,12 @@ class Frame:
                 mode, count, instances, continued, written, needed = map(int, d[4:10])
                 self.draws[continued] += 1
                 assert written == needed
-                if mode == 4:
+                if mode in (4, 19, 20):  # host triangle lists, including converted quads
                     assert count // 3 * instances == written
+                if len(d) >= 19:
+                    assert int(d[18]) == written, 'XFB triangle count differs from the RT allocation'
+                    if mode in (5, 6):
+                        assert written <= (count - 2) * instances and written % instances == 0
                 clip = np.fromfile(data, '<f4', written * 12).reshape(-1, 4)
                 matrix = np.array(layers[layer][7:], float).reshape(4, 4)
                 h = clip @ np.linalg.inv(matrix).T
@@ -71,7 +75,8 @@ class Frame:
                         coords = np.fromfile(data, '<f4', written * 6 * stride).reshape(-1, 3, 2 * stride)
                         assert np.isfinite(coords[keep]).all() and np.isfinite(float(d[14]))
                     if used:
-                        assert mode == 4 and (layer < 2 or (self.phase6 and self.limit > 80)) and (keep | disabled).all(), 'Unexpected BLAS geometry'
+                        assert mode == 4 or (group in (2, 4) and mode in (5, 6, 19, 20)), 'Unexpected BLAS topology'
+                        assert (layer < 2 or (self.phase6 and self.limit > 80)) and (keep | disabled).all(), 'Unexpected BLAS geometry'
                     # Inactive instances retain their primitive IDs in the GPU's
                     # direct build. Mirror them with zero-area faces for the CPU.
                     packed_world = np.zeros((written, 3, 3))
@@ -79,6 +84,7 @@ class Frame:
                     self.batches.append(dict(layer=layer, vs=vs, ps=d[3], group=group, used=used,
                                              mesh=d[12], texture=d[13], ref=float(d[14]), uv=coords,
                                              second=d[16] if len(d) > 16 else '0', keep=keep, inactive=disabled.sum(),
+                                             mode=mode, strict=bool(int(d[17])) if len(d) > 17 else stride == 4,
                                              instances=instances, world=packed_world))
                 elif mode == 4 and layer < 2 and vs in opaque:
                     self.occluders.append(world)
@@ -91,7 +97,7 @@ class Frame:
                 inactive = sum(b['inactive'] for b in self.batches)
                 if len(rows[-1]) > 7:
                     assert inactive == int(rows[-1][7])
-                print('omitted near draws', rows[-1][6], 'inactive instance triangles', inactive)
+                print('omitted draws', rows[-1][6], 'inactive instance triangles', inactive)
             for key in self.triangles:
                 self.triangles[key] = np.concatenate(self.triangles[key])
             self.total, invalid, over, skipped = map(int, rows[-1][1:5])

@@ -214,10 +214,7 @@ RendererShaderVk::RendererShaderVk(ShaderType type, uint64 baseHash, uint64 auxH
 				cemuLog_log(LogType::Force, "BOTW shadow vertex {:016x} XFB={}", baseHash, capturesShadowClip);
 		}
 		if (type == ShaderType::kFragment && BotwShadowRT::alphaUnit(baseHash) >= 0)
-		{
-			const bool strict = BotwShadowRT::alphaUnit(baseHash) == 0;
-			shadowAlphaTest = glslCode.find(strict ? ".a > uf_alphaTestRef" : ".a >= uf_alphaTestRef") != std::string::npos;
-		}
+			shadowAlphaTest = BotwShadowRT::alphaComparison(glslCode);
 		if (solarPass && BotwShadowRT::tracing)
 		{
 			usesShadowMask = BotwShadowRT::patchLighting(m_glslCode, BotwShadowRT::auditMaps);

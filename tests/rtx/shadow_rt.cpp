@@ -65,8 +65,36 @@ int main()
 	assert(opaque(0x62c5e9b745d067a5ULL));
 	assert(!opaque(0xd3311f77a58ed122ULL));
 	assert(!candidate(0x84e1ede2f764fb8fULL));
+	assert(uvLimit() == 0);
 	cutouts = true;
 	assert(groupLimit(FarCutout) && triangleLimit() * 48 <= 48 * 1024 * 1024);
+	for (int distance : RayDistances)
+	{
+		active.rayDistance = distance;
+		const auto cutoutFaces = groupLimit(Cutout) + groupLimit(FarCutout);
+		assert(uvLimit() == 4 * cutoutFaces);
+		assert(uvLimit() * 24 <= 24 * 1024 * 1024);
+	}
+	// Strips and fans restart on the all-ones index, including empty and
+	// incomplete runs. Repeated vertices still advance the XFB write offset.
+	const uint16 strip[] = {65535, 0, 1, 2, 2, 3, 65535, 4, 5, 65535, 65535, 6, 7, 8, 65535};
+	const uint32 fan[] = {0, 65535, 1, 2, 0xffffffffu, 3, 4, 5, 0xffffffffu, 6};
+	assert(stripTriangles(strip, std::size(strip)) == 4);
+	assert(stripTriangles(strip, 3) == 0);
+	assert(stripTriangles(fan, std::size(fan)) == 3);
+	assert(stripTriangles(fan, 4) == 2);
+	assert(alphaComparison("if (((color).a > uf_alphaTestRef) == false) discard;") == VK_COMPARE_OP_GREATER);
+	assert(alphaComparison("if (((color).a >= uf_alphaTestRef) == false) discard;") == VK_COMPARE_OP_GREATER_OR_EQUAL);
+	assert(alphaComparison("color.a <= uf_alphaTestRef") == VK_COMPARE_OP_NEVER);
+	assert(alphaComparison("a.a > uf_alphaTestRef || b.a >= uf_alphaTestRef") == VK_COMPARE_OP_NEVER);
+	for (uint32 layout : {0u, CompositeMaterial})
+	for (uint32 comparison : {0u, StrictAlpha})
+	{
+		const uint32 material = layout | comparison | (MaxMaterials << 8) | (MaxMaterials - 1);
+		assert(uint32(float(material)) == material);
+		assert((material & 255u) == MaxMaterials - 1 && ((material >> 8) & 255u) == MaxMaterials);
+		assert((material & CompositeMaterial) == layout && (material & StrictAlpha) == comparison);
+	}
 	assert(candidate(0x84e1ede2f764fb8fULL));
 	assert(candidate(0xd3311f77a58ed122ULL));
 	assert(candidate(0xa4db7b23fa220b25ULL) && hasUV(0xa4db7b23fa220b25ULL));

@@ -96,7 +96,7 @@ namespace BotwShadowRT
 		bool included;
 		uint64 mesh;
 
-		uint32 uvStride() const { return vertexOpacity(vs) ? 4 : 1; } // vec2 units
+		uint32 uvStride() const { return vertexOpacity(vs) ? CompositeStride : 1; } // vec2 units
 		uint32 primary() const { return material & 255; }
 		uint32 secondary() const { return (material >> 8) & 255; } // one based, zero is unused
 	};
@@ -148,6 +148,15 @@ namespace BotwShadowRT
 	struct Draw
 	{
 		uint32 index, base, firstInstance, count, instances;
+		Renderer::INDEX_TYPE indexType;
+		const void* indices; // decoded host indices, only used during prepare()
+		uint32 stripCount() const
+		{
+			if (indexType == Renderer::INDEX_TYPE::NONE) return count > 2 ? count - 2 : 0;
+			if (!indices) return 0;
+			if (indexType == Renderer::INDEX_TYPE::U16) return stripTriangles(static_cast<const uint16*>(indices), count);
+			return stripTriangles(static_cast<const uint32*>(indices), count);
+		}
 		uint64 signature(const LatteFetchShader* fetch) const
 		{
 			uint64 value = 14695981039346656037ULL;
@@ -215,8 +224,8 @@ namespace BotwShadowRT
 				(!cutouts || uv.allocate(r, MaxTriangles * 24ull, usage, true));
 		}
 
-		// Reserve an upper bound for strips/fans. The GPU query supplies the
-		// actual count after primitive restart, indexing and instancing.
+		// Ray reconstruction needs exact counts before the draw. The query
+		// results used to verify them are only available after submission.
 		bool prepare(VulkanRenderer& r, VkCommandBuffer cmd, CachedFBOVk* fb, PipelineInfo* pipeline,
 					 Draw draw, bool continued)
 		{
@@ -307,26 +316,34 @@ namespace BotwShadowRT
 			const int unit = alphaUnit(ps);
 			const auto& alpha = LatteGPUState.contextNew.SX_ALPHA_TEST_CONTROL;
 			const float threshold = alphaGroup(group) ? LatteGPUState.contextNew.SX_ALPHA_REF.get_ALPHA_TEST_REF() : 0.f;
+			const bool strict = alpha.get_ALPHA_FUNC() == Latte::E_COMPAREFUNC::GREATER;
 			if (alphaGroup(group))
 			{
-				if (!cutouts || unit < 0 || (unit == 0) != composite || !pipeline->pixelShaderVk->shadowAlphaTest ||
+				if (!cutouts || unit < 0 || (unit == 0) != composite || !pipeline->pixelShaderVk ||
 					pipeline->pixelShader->resourceMapping.getTextureCount() != (twoTextures ? 2 : 1) ||
 					!alpha.get_ALPHA_TEST_ENABLE() || !std::isfinite(threshold) ||
-					alpha.get_ALPHA_FUNC() != (composite ? Latte::E_COMPAREFUNC::GREATER : Latte::E_COMPAREFUNC::GEQUAL)) return false;
+					(!strict && alpha.get_ALPHA_FUNC() != Latte::E_COMPAREFUNC::GEQUAL) ||
+					pipeline->pixelShaderVk->shadowAlphaTest != (strict ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL)) return false;
 			}
 			else if ((ps != 0x2364006f2b86ab25ULL && ps != 0x1f6cd17a40b824a0ULL) ||
 				(alpha.get_ALPHA_TEST_ENABLE() && alpha.get_ALPHA_FUNC() != Latte::E_COMPAREFUNC::ALWAYS)) return false;
 			using Mode = Latte::LATTE_VGT_PRIMITIVE_TYPE::E_PRIMITIVE_TYPE;
 			const auto mode = pipeline->primitiveMode;
 			const auto count = draw.count, instances = draw.instances;
-			if (count < 3 || !instances || (mode != Mode::TRIANGLES && mode != Mode::TRIANGLE_STRIP && mode != Mode::TRIANGLE_FAN))
-				return false;
-			uint64 capacity = uint64(mode == Mode::TRIANGLES ? count / 3 : count - 2) * instances;
-			const bool included = !probe && wanted && mode == Mode::TRIANGLES && capacity <= groupLimit(group) - used[group] &&
-				(!alphaGroup(group) || capacity * (composite ? 4 : 1) + reservedUV <= uvLimit());
+			const bool strip = mode == Mode::TRIANGLE_STRIP || mode == Mode::TRIANGLE_FAN;
+			// LatteIndices_decode already expands quads into host triangle lists.
+			const bool quads = mode == Mode::QUADS || mode == Mode::QUAD_STRIP;
+			if (count < 3 || !instances) return false;
+			if (quads && (draw.indexType == Renderer::INDEX_TYPE::NONE || count % 6 != 0)) return false;
+			const bool supported = mode == Mode::TRIANGLES || (alphaGroup(group) && (strip || quads));
+			if (!supported && !(dump && strip)) return false;
+			const uint64 capacity = uint64(strip ? draw.stripCount() : count / 3) * instances;
+			if (!capacity) return false;
+			const uint32 stride = composite ? CompositeStride : 1;
+			const bool included = !probe && wanted && supported && capacity <= groupLimit(group) - used[group] &&
+				(!alphaGroup(group) || capacity * stride + reservedUV <= uvLimit());
 			if (!included && !probe && wanted) ++omitted;
 			if (!dump && !included) return false;
-			const uint32 stride = composite ? 4 : 1;
 			const uint32 maxUV = dump ? MaxTriangles : uvLimit();
 			if (capacity > (dump ? MaxTriangles : triangleLimit()) - reserved || batches.size() >= MaxDraws ||
 				(alphaGroup(group) && capacity > (maxUV - reservedUV) / stride))
@@ -361,8 +378,9 @@ namespace BotwShadowRT
 				material = materials.find(r.m_state.activePixelDS, pipeline->pixelShader,
 					r.m_state.boundTexture[LATTE_CEMU_PS_TEX_UNIT_BASE + unit], unit);
 				if (material == MaxMaterials) { ++omitted; return false; }
-				// Integer values up to 17 bits survive the float metadata in world.w.
-				if (composite) material |= 1u << 16;
+				// Both indices and the two flags fit exactly in world.w (FP32).
+				if (composite) material |= CompositeMaterial;
+				if (strict) material |= StrictAlpha;
 				if (twoTextures)
 				{
 					auto second = materials.find(r.m_state.activePixelDS, pipeline->pixelShader,
@@ -590,7 +608,8 @@ namespace BotwShadowRT
 					<< '\t' << b.count << '\t' << b.instances << '\t' << b.continued << '\t' << written << '\t' << needed
 					<< '\t' << b.group << '\t' << b.included << '\t' << std::hex << b.mesh << '\t'
 					<< (alphaGroup(b.group) ? materials.entries[b.primary()].address : 0) << std::dec << '\t' << b.threshold
-					<< '\t' << b.uvStride() << '\t' << std::hex << (b.secondary() ? materials.entries[b.secondary()-1].address : 0) << std::dec << '\n';
+					<< '\t' << b.uvStride() << '\t' << std::hex << (b.secondary() ? materials.entries[b.secondary()-1].address : 0) << std::dec
+					<< '\t' << bool(b.material & StrictAlpha) << '\t' << b.capacity << '\n';
 				data.write(reinterpret_cast<const char*>(vertices), written * 48);
 				if (alphaGroup(b.group))
 					data.write(static_cast<const char*>(uv.mapped) + 24ull * b.uvFirst, written * 24 * b.uvStride());
